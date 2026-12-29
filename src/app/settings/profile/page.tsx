@@ -1,32 +1,134 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Circle, Sparkles } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
+import ProfileHeaderEditor from "@/components/ProfileHeaderEditor";
 import CreatorProfileForm from "@/components/CreatorProfileForm";
 import { getCurrentUser } from "@/lib/auth";
+import db from "@/lib/db";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "My Profile",
+  robots: { index: false, follow: false },
+};
 
 export default async function ProfileSettingsPage() {
   const user = await getCurrentUser();
+  const extra = user
+    ? (db
+        .prepare("SELECT avatar_key AS avatarKey FROM users WHERE id = ?")
+        .get(user.id) as { avatarKey: string | null } | undefined)
+    : undefined;
+  const creatorRow = user
+    ? (db
+        .prepare(
+          `SELECT p.creator_enabled AS creatorEnabled,
+                  p.escort_enabled AS escortEnabled,
+                  p.verification_status AS verificationStatus,
+                  (SELECT COUNT(*) FROM creator_content c WHERE c.creator_id = p.user_id AND c.published = 1) AS publishedCount
+           FROM creator_profiles p WHERE p.user_id = ?`,
+        )
+        .get(user.id) as
+        | {
+            creatorEnabled: number;
+            escortEnabled: number;
+            verificationStatus: string;
+            publishedCount: number;
+          }
+        | undefined)
+    : undefined;
+
+  const hasAvatar = Boolean(extra?.avatarKey);
+  const creatorPublic = Boolean(creatorRow?.creatorEnabled && creatorRow.publishedCount > 0 && user?.age_confirmed);
+  const checklist = user
+    ? [
+        { label: "Profile photo added", done: hasAvatar },
+        { label: "Short bio written", done: user.bio.trim().length >= 20 },
+        { label: "Interests listed", done: user.interests.trim().length > 0 },
+        {
+          label: "Creator post published",
+          done: Boolean(creatorRow?.publishedCount && creatorRow.publishedCount > 0),
+        },
+        ...(creatorRow?.escortEnabled
+          ? [{ label: "Escort profile verified", done: creatorRow.verificationStatus === "verified" }]
+          : []),
+      ]
+    : [];
 
   return (
     <main className="product-page">
       <ProductHeader />
       <section className="product-content profile-settings-content">
-        <Link href="/dashboard" className="text-link"><ArrowLeft size={14} /> Back to your space</Link>
-        <div className="product-kicker profile-settings-kicker"><Sparkles size={14} /> YOUR PUBLIC PROFILE</div>
-        <h1>Choose how to<br /><em>be discovered.</em></h1>
+        <Link href="/dashboard" className="text-link"><ArrowLeft size={14} /> Back to my space</Link>
+        <div className="product-kicker profile-settings-kicker"><Sparkles size={14} /> YOUR PROFILE HUB</div>
+        <h1>Shape how you<br /><em>show up.</em></h1>
+
         {!user ? (
-          <div className="empty-state">Sign in to manage profile options.</div>
-        ) : !user.age_confirmed ? (
-          <div className="empty-state">Adult confirmation is required to manage a creator or escort profile.</div>
+          <div className="empty-state">
+            Sign in to view and edit your profile.{" "}
+            <Link href="/" className="text-link">Join or sign in <ArrowRight size={14} /></Link>
+          </div>
         ) : (
-          <>
-            <p className="product-lede">You can choose creator, escort, or both. Private contact details are never shown on public profiles.</p>
-            <div className="profile-settings-card">
-              <CreatorProfileForm />
+          <div className="profile-hub-layout">
+            <div className="profile-hub-main">
+              <ProfileHeaderEditor
+                initial={{
+                  id: user.id,
+                  displayName: user.display_name,
+                  email: user.email,
+                  country: user.country,
+                  role: user.role,
+                  bio: user.bio,
+                  interests: user.interests,
+                  ageConfirmed: Boolean(user.age_confirmed),
+                  membershipActive: Boolean(user.membership_active),
+                  hasAvatar,
+                  avatarKey: extra?.avatarKey ?? null,
+                  creatorPublic,
+                }}
+              />
+
+              {user.age_confirmed ? (
+                <div className="profile-settings-card">
+                  <CreatorProfileForm />
+                </div>
+              ) : (
+                <div className="empty-state">
+                  Adult confirmation (18+) is required to enable creator or escort features.
+                </div>
+              )}
             </div>
-          </>
+
+            <aside className="profile-hub-sidebar">
+              <div className="profile-side-card">
+                <div className="product-kicker">PROFILE CHECKLIST</div>
+                <h3>Stand out cleanly</h3>
+                <ul className="profile-checklist">
+                  {checklist.map((item) => (
+                    <li key={item.label} className={item.done ? "is-done" : ""}>
+                      {item.done ? <CheckCircle2 size={15} /> : <Circle size={15} />}
+                      <span>{item.label}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="profile-side-note">
+                  Once you publish your first creator post, your public profile automatically appears on the home page, Discover, and Creators directory.
+                </p>
+              </div>
+              <div className="profile-side-card">
+                <div className="product-kicker">QUICK LINKS</div>
+                <ul className="profile-side-links">
+                  <li><Link href="/dashboard">Earnings & payouts <ArrowRight size={14} /></Link></li>
+                  <li><Link href="/creators">Creators directory <ArrowRight size={14} /></Link></li>
+                  <li><Link href="/discover">Discover community <ArrowRight size={14} /></Link></li>
+                  <li><Link href="/inbox">Your inbox <ArrowRight size={14} /></Link></li>
+                </ul>
+              </div>
+            </aside>
+          </div>
         )}
       </section>
     </main>

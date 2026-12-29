@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Eye, LockKeyhole, Play, Sparkles } from "lucide-react";
 
 type CreatorItem = {
@@ -11,20 +12,23 @@ type CreatorItem = {
   preview: string;
   priceKes: number;
   mediaType: string;
+  isViewOnce?: number;
   unlockId: number | null;
   viewedAt: string | null;
+  isOwner?: number;
 };
 
-export default function CreatorContentMarket() {
+export default function CreatorContentMarket({ creatorId }: { creatorId?: number }) {
   const [items, setItems] = useState<CreatorItem[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [activeMedia, setActiveMedia] = useState<{ id: number; url: string; type: string } | null>(null);
+  const endpoint = creatorId ? `/api/creator/content?creatorId=${creatorId}` : "/api/creator/content";
 
   useEffect(() => {
     let active = true;
-    fetch("/api/creator/content")
+    fetch(endpoint)
       .then(async (response) => {
         const result = (await response.json()) as { content?: CreatorItem[]; error?: string };
         if (!response.ok) throw new Error(result.error ?? "Creator content could not be loaded.");
@@ -39,7 +43,7 @@ export default function CreatorContentMarket() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [endpoint]);
 
   useEffect(() => {
     if (!activeMedia) return;
@@ -47,7 +51,7 @@ export default function CreatorContentMarket() {
   }, [activeMedia]);
 
   async function refreshItems() {
-    const response = await fetch("/api/creator/content");
+    const response = await fetch(endpoint);
     const result = (await response.json()) as { content?: CreatorItem[]; error?: string };
     if (!response.ok) throw new Error(result.error ?? "Creator content could not be refreshed.");
     setItems(result.content ?? []);
@@ -93,7 +97,7 @@ export default function CreatorContentMarket() {
     }
   }
 
-  if (loading) return <p>Loading creator content…</p>;
+  if (loading) return <p className="loading-note">Loading creator content…</p>;
 
   return (
     <div className="creator-market">
@@ -104,17 +108,31 @@ export default function CreatorContentMarket() {
         <div className="creator-market-grid">
           {items.map((item) => {
             const unlocked = item.unlockId !== null;
-            const viewed = Boolean(item.viewedAt);
+            const isViewOnce = item.isViewOnce !== 0;
+            const viewed = isViewOnce && Boolean(item.viewedAt);
+            const isOwner = Boolean(item.isOwner);
             return (
               <article className="creator-market-card" key={item.id}>
-                <div className="creator-market-art"><Sparkles size={25} /></div>
+                <div className="creator-market-art">
+                  <Sparkles size={25} />
+                  <span className="creator-media-tag">{item.mediaType.startsWith("video/") ? "VIDEO" : "PHOTO"}</span>
+                </div>
                 <div className="creator-market-copy">
-                  <p className="product-kicker">{item.creatorName} · VIEW ONCE</p>
+                  <p className="product-kicker">
+                    {creatorId ? (
+                      isViewOnce ? "VIEW ONCE" : "PAID POST"
+                    ) : (
+                      <Link href={`/creators/${item.creatorId}`} className="creator-inline-link">{item.creatorName}</Link>
+                    )}
+                    {!creatorId && (isViewOnce ? " · VIEW ONCE" : " · PAID POST")}
+                  </p>
                   <h2>{item.title}</h2>
                   {item.preview && <p>{item.preview}</p>}
                   <div className="creator-market-actions">
                     <span>KES {item.priceKes.toLocaleString()}</span>
-                    {!unlocked ? (
+                    {isOwner ? (
+                      <span className="creator-viewed">Your post</span>
+                    ) : !unlocked ? (
                       <button className="button button-dark button-small" disabled={busyId === item.id} onClick={() => void unlock(item)}>
                         <LockKeyhole size={13} /> {busyId === item.id ? "Opening checkout…" : "Unlock"}
                       </button>
@@ -122,7 +140,7 @@ export default function CreatorContentMarket() {
                       <span className="creator-viewed"><Eye size={14} /> Viewed</span>
                     ) : (
                       <button className="button button-coral button-small" disabled={busyId === item.id} onClick={() => void viewOnce(item)}>
-                        <Play size={13} /> {busyId === item.id ? "Opening…" : "View once"}
+                        <Play size={13} /> {busyId === item.id ? "Opening…" : isViewOnce ? "View once" : "Open post"}
                       </button>
                     )}
                   </div>

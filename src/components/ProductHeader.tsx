@@ -25,9 +25,10 @@ export default function ProductHeader() {
       <nav className="product-header-actions" aria-label="Account navigation">
         <Link href="/discover"><ArrowLeft size={14} /> Discover</Link>
         <Link href="/creators">Creators</Link>
-        {signedIn && (
+        {signedIn ? (
           <>
             <Link href="/inbox">Inbox</Link>
+            <Link href="/dashboard">My space</Link>
             <Link href="/settings/profile">My profile</Link>
             <button
               className="sign-in"
@@ -39,6 +40,8 @@ export default function ProductHeader() {
               <LogOut size={14} /> Sign out
             </button>
           </>
+        ) : (
+          <Link href="/" className="button button-small button-dark">Sign in</Link>
         )}
       </nav>
     </header>

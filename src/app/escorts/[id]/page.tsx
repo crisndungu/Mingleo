@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
@@ -7,6 +8,11 @@ import db from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+export const metadata: Metadata = {
+  title: "Verified Profile",
+  robots: { index: false, follow: false },
+};
 
 export default async function EscortDetailPage({
   params,

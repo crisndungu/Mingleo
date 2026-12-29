@@ -139,7 +139,7 @@ export default function InboxPage() {
       }
       if (data.completed) {
         setCompletionNotice(
-          `Conversation complete. $${data.companionEarningUsd ?? "2.00"} has been credited to companion earnings.`,
+          "Conversation complete. Companion earnings have been recorded per the companion agreement.",
         );
         setConversationId(null);
         setError("Conversation complete. Start a new conversation when you’re ready.");

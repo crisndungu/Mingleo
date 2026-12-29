@@ -15,7 +15,7 @@ const choices = [
   {
     goal: "earn_as_companion",
     label: "I’d like to earn as a companion",
-    response: "Companion membership is KES 299 for six months. Companions earn USD 2 for a chat after both people mark it complete.",
+    response: "Companion membership is KES 299 for six months. Companions earn after both people mark a chat complete, with payout terms disclosed in the companion agreement.",
     href: "/#for-companions",
     link: "See companion details",
   },

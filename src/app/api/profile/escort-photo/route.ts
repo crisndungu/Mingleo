@@ -1,14 +1,47 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { encryptPrivateMedia } from "@/lib/intasend";
-import { removePrivateMedia, savePrivateMedia } from "@/lib/private-media";
+import { decryptPrivateMedia, encryptPrivateMedia } from "@/lib/intasend";
+import { readPrivateMedia, removePrivateMedia, savePrivateMedia } from "@/lib/private-media";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
 
 const maximumPhotoBytes = 5 * 1024 * 1024;
 const maximumRequestBytes = maximumPhotoBytes + 1024 * 1024;
+
+export async function GET() {
+  const user = await getCurrentUser();
+  if (!user || !user.age_confirmed || user.country !== "KE") {
+    return NextResponse.json({ error: "An adult account in Kenya is required." }, { status: 403 });
+  }
+  const profile = db
+    .prepare("SELECT profile_photo_key AS photoKey FROM creator_profiles WHERE user_id = ?")
+    .get(user.id) as { photoKey: string | null } | undefined;
+
+  if (!profile?.photoKey) {
+    return NextResponse.json({ error: "No escort portrait uploaded yet." }, { status: 404 });
+  }
+
+  try {
+    const photo = decryptPrivateMedia(await readPrivateMedia(profile.photoKey));
+    const responseBody = new ArrayBuffer(photo.length);
+    new Uint8Array(responseBody).set(photo);
+    return new Response(responseBody, {
+      headers: {
+        "Cache-Control": "private, no-store, max-age=0",
+        "Content-Type": "image/jpeg",
+        "Content-Length": String(photo.length),
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch (error) {
+    console.error("Owner escort photo could not be loaded.", error);
+    return NextResponse.json({ error: "Your escort portrait could not be loaded." }, { status: 503 });
+  }
+}
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -79,4 +112,37 @@ export async function POST(request: Request) {
     }
   }
   return NextResponse.json({ saved: true, message: "Your profile photo is stored encrypted." });
+}
+
+export async function DELETE() {
+  const user = await getCurrentUser();
+  if (!user || !user.age_confirmed || user.country !== "KE") {
+    return NextResponse.json({ error: "An adult account in Kenya is required." }, { status: 403 });
+  }
+  const profile = db
+    .prepare("SELECT profile_photo_key AS profilePhotoKey FROM creator_profiles WHERE user_id = ?")
+    .get(user.id) as { profilePhotoKey: string | null } | undefined;
+
+  if (!profile?.profilePhotoKey) {
+    return NextResponse.json({ deleted: true });
+  }
+
+  db.prepare(
+    `UPDATE creator_profiles
+     SET profile_photo_key = NULL,
+         verification_status = 'not_started',
+         verification_reference = NULL,
+         verification_job_id = NULL
+     WHERE user_id = ?`,
+  ).run(user.id);
+
+  try {
+    await removePrivateMedia(profile.profilePhotoKey);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+      console.error("Escort profile photo deletion cleanup failed.", error);
+    }
+  }
+
+  return NextResponse.json({ deleted: true, message: "Escort portrait deleted. Your listing is hidden until you upload and verify a new portrait." });
 }

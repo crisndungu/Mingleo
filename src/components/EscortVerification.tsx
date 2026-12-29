@@ -2,7 +2,7 @@
 
 import Script from "next/script";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ShieldCheck, Upload } from "lucide-react";
+import { ShieldCheck, Trash2, Upload } from "lucide-react";
 
 type CaptureImage = { image_type_id: number; image: string };
 type VerificationProfile = {
@@ -35,6 +35,8 @@ export default function EscortVerification({
   const [reference, setReference] = useState("");
   const [sdkReady, setSdkReady] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [confirmDeletePhoto, setConfirmDeletePhoto] = useState(false);
+  const [photoBust, setPhotoBust] = useState(() => String(Date.now()));
   const [starting, setStarting] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -116,10 +118,36 @@ export default function EscortVerification({
         verificationStatus: "pending",
         verificationInProgress: false,
       }));
+      setPhotoBust(String(Date.now()));
+      setConfirmDeletePhoto(false);
       setMessage(result.message ?? "Your profile photo was saved securely.");
       form.reset();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "The profile photo could not be saved.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function deletePhoto() {
+    setError("");
+    setMessage("");
+    setUploading(true);
+    try {
+      const response = await fetch("/api/profile/escort-photo", { method: "DELETE" });
+      const result = (await response.json()) as { message?: string; error?: string };
+      if (!response.ok) throw new Error(result.error ?? "The profile photo could not be deleted.");
+      setProfile((current) => ({
+        ...current,
+        hasProfilePhoto: false,
+        verificationStatus: "not_started",
+        verificationInProgress: false,
+      }));
+      setConfirmDeletePhoto(false);
+      setReference("");
+      setMessage(result.message ?? "Escort portrait deleted.");
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "The profile photo could not be deleted.");
     } finally {
       setUploading(false);
     }
@@ -161,6 +189,49 @@ export default function EscortVerification({
       )}
       {profile.verificationInProgress && (
         <p>Your Smile ID verification is being reviewed. Your profile remains private until verification is complete.</p>
+      )}
+      {profile.hasProfilePhoto && (
+        <div className="escort-current-photo">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={`/api/profile/escort-photo?v=${photoBust}`}
+            alt="Your saved escort verification portrait"
+            className="escort-current-photo-img"
+          />
+          <div className="escort-current-photo-meta">
+            <strong>Current verification portrait</strong>
+            <p>Stored encrypted. Replacing or deleting it hides your listing until you complete a new Smile ID check.</p>
+            {!confirmDeletePhoto ? (
+              <button
+                type="button"
+                className="profile-chip-btn profile-chip-danger"
+                disabled={uploading}
+                onClick={() => setConfirmDeletePhoto(true)}
+              >
+                <Trash2 size={13} /> Delete portrait
+              </button>
+            ) : (
+              <div className="inline-confirm">
+                <button
+                  type="button"
+                  className="profile-chip-btn profile-chip-danger-solid"
+                  disabled={uploading}
+                  onClick={() => void deletePhoto()}
+                >
+                  Confirm delete
+                </button>
+                <button
+                  type="button"
+                  className="profile-chip-btn"
+                  disabled={uploading}
+                  onClick={() => setConfirmDeletePhoto(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
       {!profile.verificationAvailable ? (
         <p>Smile ID setup is incomplete. Profile photos and camera captures are not accepted until the server configuration and HTTPS privacy notice are ready.</p>

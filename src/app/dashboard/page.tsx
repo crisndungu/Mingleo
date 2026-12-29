@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Heart, MessageCircle, ShieldCheck } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
@@ -7,6 +8,11 @@ import { getCurrentUser } from "@/lib/auth";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
+
+export const metadata: Metadata = {
+  title: "My Space",
+  robots: { index: false, follow: false },
+};
 
 export default async function DashboardPage({
   searchParams,
@@ -74,8 +80,8 @@ export default async function DashboardPage({
                   <h2>Your companion profile</h2>
                   <div className="dashboard-stat">{user.membership_active ? "Active" : "KES 299"}</div>
                   <p>{user.membership_active
-                    ? "Your six-month membership is active. You earn $2 USD for each $5 conversation after both people mark it complete."
-                    : "Activate your six-month companion membership to be listed and accept conversations. Companions earn $2 USD for each completed $5 chat."}</p>
+                    ? "Your six-month membership is active. You earn from each conversation after both people mark it complete, on terms outlined in your companion agreement."
+                    : "Activate your six-month companion membership to be listed and accept conversations. Payout terms are disclosed in your companion agreement."}</p>
                   {!user.membership_active && (
                     <CheckoutButton
                       purpose="companion_membership"
@@ -125,7 +131,7 @@ export default async function DashboardPage({
               <article className="dashboard-card">
                 <div className="product-kicker">CREATOR EARNINGS · KES</div>
                 <h2>KES {creatorEarnings.pendingAmount.toLocaleString()} available</h2>
-                <p>{creatorEarnings.count} paid unlock{creatorEarnings.count === 1 ? "" : "s"}. KES {creatorEarnings.paidAmount.toLocaleString()} has been paid. Your share is 70% of each content price.</p>
+                <p>{creatorEarnings.count} paid unlock{creatorEarnings.count === 1 ? "" : "s"}. KES {creatorEarnings.paidAmount.toLocaleString()} has been paid. Earnings follow the terms disclosed in your creator agreement.</p>
                 <p>Payouts are processed after your available balance reaches KES 1,500.</p>
                 {user.country === "KE" && user.role !== "companion" && <PayoutSetup />}
               </article>

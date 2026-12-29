@@ -81,15 +81,17 @@ export async function POST(request: Request) {
   }
   const city = typeof body.city === "string" ? body.city.trim().slice(0, 60) : "";
   const contact = typeof body.escortContact === "string" ? body.escortContact.trim() : "";
-  const price = Number(body.creatorPriceKes);
+  const rawPrice = body.creatorPriceKes;
+  const hasPrice = rawPrice !== undefined && rawPrice !== null && String(rawPrice).trim() !== "";
+  const price = hasPrice ? Number(rawPrice) : null;
   if (!creatorEnabled && !escortEnabled) {
     return NextResponse.json({ error: "Choose creator, escort, or both profile options." }, { status: 400 });
   }
   if ((creatorEnabled || escortEnabled) && !city) {
     return NextResponse.json({ error: "Add the city for your public profile." }, { status: 400 });
   }
-  if (creatorEnabled && (!Number.isSafeInteger(price) || price < 10 || price > 100_000)) {
-    return NextResponse.json({ error: "Set a creator content price between KES 10 and KES 100,000." }, { status: 400 });
+  if (creatorEnabled && price !== null && (!Number.isSafeInteger(price) || price < 10 || price > 100_000)) {
+    return NextResponse.json({ error: "Set a default post price between KES 10 and KES 100,000, or leave it blank." }, { status: 400 });
   }
   const existing = getProfile(user.id);
   if (

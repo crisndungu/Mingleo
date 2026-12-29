@@ -23,6 +23,7 @@ db.exec(`
     age_confirmed INTEGER NOT NULL DEFAULT 0,
     membership_active INTEGER NOT NULL DEFAULT 0,
     membership_expires_at TEXT,
+    avatar_key TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -235,6 +236,7 @@ for (const [name, declaration] of [
   ["interests", "TEXT NOT NULL DEFAULT ''"],
   ["age_confirmed", "INTEGER NOT NULL DEFAULT 0"],
   ["membership_expires_at", "TEXT"],
+  ["avatar_key", "TEXT"],
 ] as const) {
   if (!userColumns.some((column) => column.name === name)) {
     db.exec(`ALTER TABLE users ADD COLUMN ${name} ${declaration}`);

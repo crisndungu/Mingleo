@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
@@ -6,6 +7,11 @@ import db from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+export const metadata: Metadata = {
+  title: "Adult Discovery",
+  robots: { index: false, follow: false },
+};
 
 type EscortProfile = {
   id: number;

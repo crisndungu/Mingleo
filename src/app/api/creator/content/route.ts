@@ -26,26 +26,63 @@ function isSupportedMedia(type: string, bytes: Buffer) {
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
-  const mine = new URL(request.url).searchParams.get("mine") === "1";
+  const params = new URL(request.url).searchParams;
+  const mine = params.get("mine") === "1";
+  const creatorIdParam = params.get("creatorId");
+  const filterCreatorId = creatorIdParam !== null ? Number(creatorIdParam) : null;
+  if (filterCreatorId !== null && (!Number.isSafeInteger(filterCreatorId) || filterCreatorId < 1)) {
+    return NextResponse.json({ error: "Invalid creator ID." }, { status: 400 });
+  }
   if (!user || !user.age_confirmed) {
     return NextResponse.json({ error: "Sign in with an adult account to browse creator content." }, { status: 401 });
   }
   if (user.country !== "KE") {
     return NextResponse.json({ error: "Creator content is currently available in Kenya." }, { status: 403 });
   }
-  const rows = db.prepare(
-    `SELECT c.id, c.creator_id AS creatorId, u.display_name AS creatorName,
-            c.title, c.preview, c.price_kes AS priceKes, c.media_type AS mediaType,
-            c.created_at AS createdAt, x.id AS unlockId, x.viewed_at AS viewedAt
-     FROM creator_content c
-     JOIN users u ON u.id = c.creator_id
-     JOIN creator_profiles p ON p.user_id = c.creator_id
-     LEFT JOIN content_unlocks x ON x.content_id = c.id AND x.viewer_id = ?
-     WHERE c.published = 1 AND p.creator_enabled = 1
-       AND u.age_confirmed = 1
-       AND ((? = 0 AND c.creator_id != ?) OR (? = 1 AND c.creator_id = ?))
-     ORDER BY c.created_at DESC`,
-  ).all(user.id, Number(mine), user.id, Number(mine), user.id);
+  const rows = mine
+    ? db.prepare(
+        `SELECT c.id, c.creator_id AS creatorId, u.display_name AS creatorName,
+                c.title, c.preview, c.price_kes AS priceKes, c.media_type AS mediaType,
+                c.is_view_once AS isViewOnce, c.published AS published,
+                c.created_at AS createdAt,
+                (SELECT COUNT(*) FROM content_unlocks x2 WHERE x2.content_id = c.id) AS unlockCount,
+                1 AS isOwner
+         FROM creator_content c
+         JOIN users u ON u.id = c.creator_id
+         WHERE c.creator_id = ?
+         ORDER BY c.created_at DESC, c.id DESC`,
+      ).all(user.id)
+    : filterCreatorId !== null
+      ? db.prepare(
+          `SELECT c.id, c.creator_id AS creatorId, u.display_name AS creatorName,
+                  c.title, c.preview, c.price_kes AS priceKes, c.media_type AS mediaType,
+                  c.is_view_once AS isViewOnce, c.published AS published,
+                  c.created_at AS createdAt, x.id AS unlockId, x.viewed_at AS viewedAt,
+                  CASE WHEN c.creator_id = ? THEN 1 ELSE 0 END AS isOwner
+           FROM creator_content c
+           JOIN users u ON u.id = c.creator_id
+           JOIN creator_profiles p ON p.user_id = c.creator_id
+           LEFT JOIN content_unlocks x ON x.content_id = c.id AND x.viewer_id = ?
+           WHERE c.published = 1 AND p.creator_enabled = 1
+             AND u.age_confirmed = 1
+             AND c.creator_id = ?
+           ORDER BY c.created_at DESC, c.id DESC`,
+        ).all(user.id, user.id, filterCreatorId)
+      : db.prepare(
+          `SELECT c.id, c.creator_id AS creatorId, u.display_name AS creatorName,
+                  c.title, c.preview, c.price_kes AS priceKes, c.media_type AS mediaType,
+                  c.is_view_once AS isViewOnce, c.published AS published,
+                  c.created_at AS createdAt, x.id AS unlockId, x.viewed_at AS viewedAt,
+                  CASE WHEN c.creator_id = ? THEN 1 ELSE 0 END AS isOwner
+           FROM creator_content c
+           JOIN users u ON u.id = c.creator_id
+           JOIN creator_profiles p ON p.user_id = c.creator_id
+           LEFT JOIN content_unlocks x ON x.content_id = c.id AND x.viewer_id = ?
+           WHERE c.published = 1 AND p.creator_enabled = 1
+             AND u.age_confirmed = 1
+             AND c.creator_id != ?
+           ORDER BY c.created_at DESC, c.id DESC`,
+        ).all(user.id, user.id, user.id);
   return NextResponse.json({ content: rows });
 }
 
@@ -61,8 +98,8 @@ export async function POST(request: Request) {
     `SELECT creator_enabled, creator_price_kes
      FROM creator_profiles WHERE user_id = ?`,
   ).get(user.id) as { creator_enabled: number; creator_price_kes: number | null } | undefined;
-  if (!profile?.creator_enabled || !profile.creator_price_kes) {
-    return NextResponse.json({ error: "Enable your creator profile and set a KES price first." }, { status: 403 });
+  if (!profile?.creator_enabled) {
+    return NextResponse.json({ error: "Enable your creator profile first." }, { status: 403 });
   }
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (contentLength > maximumRequestBytes) {
@@ -78,11 +115,22 @@ export async function POST(request: Request) {
   const file = form.get("file");
   const title = typeof form.get("title") === "string" ? String(form.get("title")).trim() : "";
   const preview = typeof form.get("preview") === "string" ? String(form.get("preview")).trim() : "";
+  const rawPrice = form.get("priceKes");
+  const priceKes =
+    typeof rawPrice === "string" && rawPrice.trim() !== ""
+      ? Number(rawPrice)
+      : profile.creator_price_kes;
+  const isViewOnce = form.get("isViewOnce") === "0" ? 0 : 1;
+  const published = form.get("published") === "0" ? 0 : 1;
+
   if (!(file instanceof File) || file.size < 1 || file.size > maximumUploadBytes) {
     return NextResponse.json({ error: "Choose an image or video up to 25 MB." }, { status: 400 });
   }
   if (!title || title.length > 80 || preview.length > 240) {
     return NextResponse.json({ error: "Add a title (up to 80 characters) and a short preview (up to 240)." }, { status: 400 });
+  }
+  if (priceKes === null || !Number.isSafeInteger(priceKes) || priceKes < 10 || priceKes > 100_000) {
+    return NextResponse.json({ error: "Set a price for this post between KES 10 and KES 100,000." }, { status: 400 });
   }
   const media = Buffer.from(await file.arrayBuffer());
   if (!isSupportedMedia(file.type, media)) {
@@ -102,9 +150,9 @@ export async function POST(request: Request) {
     const result = db.prepare(
       `INSERT INTO creator_content
        (creator_id, title, preview, price_kes, storage_key, media_type, is_view_once, published)
-       VALUES (?, ?, ?, ?, ?, ?, 1, 1)`,
-    ).run(user.id, title, preview, profile.creator_price_kes, storageKey, file.type);
-    return NextResponse.json({ id: Number(result.lastInsertRowid), published: true }, { status: 201 });
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(user.id, title, preview, priceKes, storageKey, file.type, isViewOnce, published);
+    return NextResponse.json({ id: Number(result.lastInsertRowid), published: Boolean(published) }, { status: 201 });
   } catch (error) {
     try {
       await removePrivateMedia(storageKey);
