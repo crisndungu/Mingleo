@@ -1,0 +1,21 @@
+import { NextResponse } from "next/server";
+import db, { isPostgres } from "@/lib/db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    await db.queryOne("SELECT 1 AS ok");
+    return NextResponse.json({ ok: true, backend: isPostgres ? "postgres" : "sqlite" });
+  } catch (error) {
+    const code =
+      error && typeof error === "object" && "code" in error ? String(error.code) : "UNKNOWN";
+    const message = error instanceof Error ? error.message : "Database check failed";
+    console.error("Health check failed:", code, message);
+    return NextResponse.json(
+      { ok: false, backend: isPostgres ? "postgres" : "sqlite", code },
+      { status: 500 },
+    );
+  }
+}

@@ -70,19 +70,37 @@ const structuredData = {
 };
 
 export default async function HomePage() {
-  const creators = (await getDiscoverableCreators(4)).map((creator) => ({
-    id: creator.id,
-    name: creator.name,
-    country: creator.country,
-    city: creator.city,
-    bio: creator.bio,
-    interests: creator.interests,
-    postCount: creator.postCount,
-    startingPriceKes: creator.startingPriceKes,
-    hasAvatar: creator.hasAvatar,
-    smileVerified: creator.smileVerified,
-  }));
-  const spotlight = await getCommunitySpotlight(4);
+  let creators: {
+    id: number;
+    name: string;
+    country: string;
+    city: string;
+    bio: string;
+    interests: string[];
+    postCount: number;
+    startingPriceKes: number;
+    hasAvatar: boolean;
+    smileVerified: boolean;
+  }[] = [];
+  let spotlight: Awaited<ReturnType<typeof getCommunitySpotlight>> = [];
+
+  try {
+    creators = (await getDiscoverableCreators(4)).map((creator) => ({
+      id: creator.id,
+      name: creator.name,
+      country: creator.country,
+      city: creator.city,
+      bio: creator.bio,
+      interests: creator.interests,
+      postCount: creator.postCount,
+      startingPriceKes: creator.startingPriceKes,
+      hasAvatar: creator.hasAvatar,
+      smileVerified: creator.smileVerified,
+    }));
+    spotlight = await getCommunitySpotlight(4);
+  } catch (error) {
+    console.error("HomePage database query failed:", error);
+  }
 
   return (
     <>

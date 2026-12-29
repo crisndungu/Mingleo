@@ -29,10 +29,23 @@ export interface DbExecutor {
   ): Promise<{ changes: number; lastInsertRowid?: number }>;
 }
 
-const postgresUrl =
+function sanitizePgUrl(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    parsed.searchParams.delete("sslmode");
+    return parsed.toString();
+  } catch {
+    return raw;
+  }
+}
+
+const rawPostgresUrl =
   process.env.POSTGRES_URL ??
   process.env.POSTGRES_PRISMA_URL ??
   (process.env.DATABASE_URL?.startsWith("postgres") ? process.env.DATABASE_URL : undefined);
+
+const postgresUrl = sanitizePgUrl(rawPostgresUrl);
 
 export const isPostgres = Boolean(postgresUrl);
 
@@ -287,7 +300,10 @@ async function ensurePgSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
       `);
-    })();
+    })().catch((err) => {
+      pgInitPromise = null;
+      throw err;
+    });
   }
   return pgInitPromise;
 }
