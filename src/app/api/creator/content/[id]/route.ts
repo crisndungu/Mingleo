@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { removePrivateMedia } from "@/lib/private-media";
+import { containsPhoneNumber } from "@/lib/safety";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -65,6 +66,15 @@ export async function PATCH(
   }
   if (!Number.isSafeInteger(priceKes) || priceKes < 10 || priceKes > 100_000) {
     return NextResponse.json({ error: "Price must be a whole number between KES 10 and KES 100,000." }, { status: 400 });
+  }
+  const isRegisteredEscort = Boolean(
+    db.prepare("SELECT 1 FROM creator_profiles WHERE user_id = ? AND escort_enabled = 1").get(user.id),
+  );
+  if (!isRegisteredEscort && (containsPhoneNumber(title) || containsPhoneNumber(preview))) {
+    return NextResponse.json(
+      { error: "Creators cannot share phone numbers in posts unless also registered as an escort." },
+      { status: 400 },
+    );
   }
 
   db.prepare(

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import CreatorContentMarket from "@/components/CreatorContentMarket";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { getCurrentUser } from "@/lib/auth";
 import { getDiscoverableCreatorById, getInitials } from "@/lib/creators";
 
@@ -73,7 +74,7 @@ export default async function CreatorDetailPage({
           </div>
           <div className="creator-profile-copy">
             <div className="product-kicker"><Sparkles size={13} /> CREATOR · {creator.city.toUpperCase()}</div>
-            <h1>{creator.name}</h1>
+            <div className="person-name-line"><h1>{creator.name}</h1>{creator.smileVerified && <VerifiedBadge showLabel label="Smile ID verified" />}</div>
             <p>{creator.bio || `Content creator based in ${creator.city}, Kenya.`}</p>
             {creator.interests.length > 0 && (
               <div className="interest-list">

@@ -17,7 +17,8 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { companions, countries, type CountryCode, type MemberRole } from "@/lib/data";
+import { companions, countries, openCountries, type CountryCode, type MemberRole } from "@/lib/data";
+import VerifiedBadge from "@/components/VerifiedBadge";
 
 export type PublicCreatorCard = {
   id: number;
@@ -29,6 +30,20 @@ export type PublicCreatorCard = {
   postCount: number;
   startingPriceKes: number;
   hasAvatar: boolean;
+  smileVerified: boolean;
+};
+
+export type SpotlightCard = {
+  id: number;
+  name: string;
+  country: string;
+  city: string;
+  bio: string;
+  interests: string[];
+  hasAvatar: boolean;
+  smileVerified: boolean;
+  badge: string;
+  href: string;
 };
 
 type Account = {
@@ -55,8 +70,10 @@ function getInitials(name: string) {
 
 export default function HomeClient({
   initialCreators,
+  initialSpotlight,
 }: {
   initialCreators: PublicCreatorCard[];
+  initialSpotlight: SpotlightCard[];
 }) {
   const router = useRouter();
   const [account, setAccount] = useState<Account | null>(null);
@@ -358,14 +375,51 @@ export default function HomeClient({
       <section className="people-section section-wrap" id="people">
         <div className="section-heading">
           <div>
-            <div className="eyebrow"><span className="eyebrow-line" /> GOOD PEOPLE, GOOD COMPANY</div>
+            <div className="eyebrow"><span className="eyebrow-line" /> MEET THE COMMUNITY</div>
             <h2>Someone worth<br /><em>hearing about.</em></h2>
           </div>
           <div className="section-intro">
-            <p>Meet warm, thoughtful people who enjoy being there for someone. Browse a little. Say hello when it feels right.</p>
+            <p>Meet warm, thoughtful people who have joined Mingleo across Kenya, the UK, USA, and Europe. Browse a little. Say hello when it feels right.</p>
             <Link href="/discover" className="text-link">Meet the community <ArrowRight size={15} /></Link>
           </div>
         </div>
+        {initialSpotlight.length > 0 && (
+          <div className="people-grid community-live-grid">
+            {initialSpotlight.map((member, index) => {
+              const color = ["sage", "rose", "gold", "blue"][index % 4];
+              return (
+                <article className="person-card" key={`live-${member.id}`}>
+                  <div className={`person-art person-art-${color} ${member.hasAvatar ? "person-art-photo" : ""}`}>
+                    {member.hasAvatar ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img className="person-photo" src={`/api/users/${member.id}/avatar`} alt={`${member.name} profile photo`} loading="lazy" />
+                    ) : (
+                      <>
+                        <span className={`person-portrait portrait-${color}`}>{getInitials(member.name)}</span>
+                        <span className="person-star">✳</span>
+                      </>
+                    )}
+                    <span className={`person-art-number ${member.hasAvatar ? "person-photo-badge" : ""}`}>{member.badge}</span>
+                    <span className={`person-city ${member.hasAvatar ? "person-photo-city" : ""}`}>{member.city}, {member.country}</span>
+                  </div>
+                  <div className="person-details">
+                    <div className="person-name-line">
+                      <h3>{member.name}</h3>
+                      {member.smileVerified && <VerifiedBadge />}
+                    </div>
+                    <p>{member.bio}</p>
+                    {member.interests.length > 0 && (
+                      <div className="interest-list">{member.interests.slice(0, 3).map((interest) => <span key={interest}>{interest}</span>)}</div>
+                    )}
+                    <Link className="person-message" href={member.href}>
+                      View profile <ArrowUpRight size={15} />
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
         <div className="people-grid">
           {companions.map((person, index) => (
             <article className={`person-card person-card-${person.color}`} key={person.id}>
@@ -432,7 +486,7 @@ export default function HomeClient({
                     </span>
                   </div>
                   <div className="person-details">
-                    <div className="person-name-line"><h3>{creator.name}</h3></div>
+                    <div className="person-name-line"><h3>{creator.name}</h3>{creator.smileVerified && <VerifiedBadge />}</div>
                     <p>{creator.bio || `Sharing content from ${creator.city}, Kenya.`}</p>
                     {creator.interests.length > 0 && (
                       <div className="interest-list">
@@ -580,9 +634,9 @@ export default function HomeClient({
 
       <section className="waitlist-section section-wrap">
         <div className="waitlist-sun" aria-hidden="true">✳</div>
-        <div className="waitlist-copy"><div className="eyebrow"><span className="eyebrow-line" /> {selectedCountry === "KE" || selectedCountry === "NG" || selectedCountry === "US" ? "COME ON IN" : "COMING TO MORE PLACES"}</div><h2>{selectedCountry === "KE" || selectedCountry === "NG" || selectedCountry === "US" ? <>A good hello<br /><em>is closer.</em></> : <>Not open where<br /><em>you are just yet?</em></>}</h2><p>{selectedCountry === "KE" || selectedCountry === "NG" || selectedCountry === "US" ? `Mingleo is open in ${countryNames[selectedCountry]}. Create your account and meet the community.` : `We’re growing carefully. Leave your email and we’ll let you know when membership opens in ${countryNames[selectedCountry]}.`}</p></div>
+        <div className="waitlist-copy"><div className="eyebrow"><span className="eyebrow-line" /> {(openCountries as readonly string[]).includes(selectedCountry) ? "COME ON IN" : "COMING TO MORE PLACES"}</div><h2>{(openCountries as readonly string[]).includes(selectedCountry) ? <>A good hello<br /><em>is closer.</em></> : <>Not open where<br /><em>you are just yet?</em></>}</h2><p>{(openCountries as readonly string[]).includes(selectedCountry) ? `Mingleo is open in ${countryNames[selectedCountry]}. Create your account and meet the community.` : `We’re growing carefully. Leave your email and we’ll let you know when membership opens in ${countryNames[selectedCountry]}.`}</p></div>
         <form className="waitlist-form" onSubmit={joinWaitlist}>
-          {selectedCountry === "KE" || selectedCountry === "NG" || selectedCountry === "US" ? <button type="button" className="button button-dark" onClick={goToCommunity}>Join Mingleo <ArrowRight size={15} /></button> : waitlistSent ? <div className="waitlist-success"><Check size={19} /> You’re on the list. We’ll be in touch.</div> : <>
+          {(openCountries as readonly string[]).includes(selectedCountry) ? <button type="button" className="button button-dark" onClick={goToCommunity}>Join Mingleo <ArrowRight size={15} /></button> : waitlistSent ? <div className="waitlist-success"><Check size={19} /> You’re on the list. We’ll be in touch.</div> : <>
             <label htmlFor="waitlist-email">Your email address</label>
             <div className="waitlist-input-row"><input id="waitlist-email" name="waitlistEmail" type="email" placeholder="you@example.com" required /><button className="button button-dark" disabled={busy}>Keep me posted <ArrowRight size={15} /></button></div>
             <span className="waitlist-small">No spam, just a note when we’re ready.</span>

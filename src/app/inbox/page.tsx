@@ -2,19 +2,38 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Send } from "lucide-react";
+import { ArrowUpRight, Flag, Send, X } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import CheckoutButton from "@/components/CheckoutButton";
 
-type Person = { id: number; name: string; country: string; bio: string; interests: string; initials: string };
+type Person = {
+  id: number;
+  name: string;
+  country: string;
+  bio: string;
+  interests: string;
+  initials: string;
+  kind?: "companion" | "escort";
+};
 type Message = { id: number; senderId: number; body: string; createdAt: string };
 type MessageResponse = {
   messages?: Message[];
   error?: string;
   conversationId?: number | null;
+  conversationKind?: "companion" | "escort";
   memberCompleted?: boolean;
   companionCompleted?: boolean;
 };
+
+const reportReasons = [
+  "Harassment or abuse",
+  "Asking for off-platform payment",
+  "Sharing prohibited contact details",
+  "Spam or scam",
+  "Underage or safety concern",
+  "Non-consensual or inappropriate content",
+  "Other",
+];
 
 export default function InboxPage() {
   const [people, setPeople] = useState<Person[]>([]);
@@ -23,12 +42,17 @@ export default function InboxPage() {
   const [currentUserRole, setCurrentUserRole] = useState<"member" | "companion" | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversationId, setConversationId] = useState<number | null>(null);
+  const [conversationKind, setConversationKind] = useState<"companion" | "escort">("companion");
   const [memberCompleted, setMemberCompleted] = useState(false);
   const [companionCompleted, setCompanionCompleted] = useState(false);
   const [completionNotice, setCompletionNotice] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportError, setReportError] = useState("");
+  const [reportSuccess, setReportSuccess] = useState("");
 
   useEffect(() => {
     const requestedId = Number(new URLSearchParams(window.location.search).get("person"));
@@ -65,6 +89,7 @@ export default function InboxPage() {
         if (response.ok) {
           setMessages(data.messages ?? []);
           setConversationId(data.conversationId ?? null);
+          setConversationKind(data.conversationKind ?? "companion");
           setMemberCompleted(Boolean(data.memberCompleted));
           setCompanionCompleted(Boolean(data.companionCompleted));
           setError("");
@@ -113,6 +138,7 @@ export default function InboxPage() {
       }
       setMessages(latest.messages ?? []);
       setConversationId(latest.conversationId ?? null);
+      setConversationKind(latest.conversationKind ?? "companion");
       setMemberCompleted(Boolean(latest.memberCompleted));
       setCompanionCompleted(Boolean(latest.companionCompleted));
     } catch {
@@ -155,6 +181,35 @@ export default function InboxPage() {
     }
   }
 
+  async function submitReport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!person) return;
+    setReportBusy(true);
+    setReportError("");
+    const formData = new FormData(event.currentTarget);
+    formData.set("reportedUserId", String(person.id));
+    if (conversationId !== null) {
+      formData.set("conversationId", String(conversationId));
+    }
+    try {
+      const response = await fetch("/api/reports", {
+        method: "POST",
+        body: formData,
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        setReportError(result.error ?? "Your report could not be submitted.");
+        return;
+      }
+      setReportOpen(false);
+      setReportSuccess("Your report and any attached screenshot have been sent to our moderation team.");
+    } catch {
+      setReportError("We couldn’t submit your report. Please try again.");
+    } finally {
+      setReportBusy(false);
+    }
+  }
+
   const person = people.find((item) => item.id === selected);
   const needsMembership = error.includes("KES 299");
   const needsConversationPayment = error.includes("$5");
@@ -168,15 +223,21 @@ export default function InboxPage() {
       <section className="product-content">
         <div className="product-kicker">A NOTE, A HELLO, A GOOD CHAT</div>
         <h1>Your <em>inbox.</em></h1>
-        <p className="product-lede">Conversations are between adults and intended to be friendly and platonic. Be kind, and keep personal details private until you feel comfortable.</p>
+        <p className="product-lede">Conversations are between adults. Be kind, and keep personal and payment details private.</p>
         {completionNotice && <div className="payment-alert">{completionNotice}</div>}
+        {reportSuccess && <div className="payment-alert">{reportSuccess}</div>}
         <div className="chat-layout">
           <aside className="chat-list">
             <h2>People</h2>
             {people.map((item) => (
               <button className={`chat-contact ${item.id === selected ? "active" : ""}`} key={item.id} onClick={() => setSelected(item.id)}>
                 <span className="chat-contact-avatar portrait-sage">{item.initials}</span>
-                <span><span className="chat-contact-name">{item.name}</span><span className="chat-contact-preview">{item.bio || item.country}</span></span>
+                <span>
+                  <span className="chat-contact-name">{item.name}</span>
+                  <span className="chat-contact-preview">
+                    {item.kind === "escort" ? "Unlocked chat" : item.bio || item.country}
+                  </span>
+                </span>
               </button>
             ))}
           </aside>
@@ -185,8 +246,20 @@ export default function InboxPage() {
               <>
                 <header className="chat-room-header">
                   <span className="chat-contact-avatar portrait-sage">{person.initials}</span>
-                  <div><h2>{person.name}</h2><span>{person.country} · Companion</span></div>
-                  <a href="#community-guidelines" className="text-link" style={{ marginLeft: "auto" }} aria-label="View safety information"><ArrowUpRight size={15} /></a>
+                  <div>
+                    <h2>{person.name}</h2>
+                    <span>{person.country} · {person.kind === "escort" ? "Escort chat" : "Companion"}</span>
+                  </div>
+                  <div className="chat-header-actions">
+                    <button
+                      type="button"
+                      className="profile-chip-btn profile-chip-danger"
+                      onClick={() => { setReportError(""); setReportOpen(true); }}
+                    >
+                      <Flag size={12} /> Report
+                    </button>
+                    <a href="#community-guidelines" className="text-link" aria-label="View safety information"><ArrowUpRight size={15} /></a>
+                  </div>
                 </header>
                 {needsMembership ? (
                   <div className="chat-messages"><div className="chat-empty">{error}<br /><CheckoutButton /></div></div>
@@ -201,7 +274,7 @@ export default function InboxPage() {
                         <div className={`chat-bubble ${item.senderId === currentUserId ? "mine" : ""}`} key={item.id}>{item.body}</div>
                       )) : <div className="chat-empty">{error || "A good conversation starts with a hello."}</div>}
                     </div>
-                    {conversationId !== null && (
+                    {conversationId !== null && conversationKind !== "escort" && (
                       <div className="conversation-completion">
                         {currentUserCompleted
                           ? "You marked this conversation complete. Waiting for the other person."
@@ -230,8 +303,52 @@ export default function InboxPage() {
             )}
           </section>
         </div>
-        <p id="community-guidelines" className="chat-warning">Never share passwords or payment details in chat. Mingleo is for friendly conversation, not crisis or professional counselling support.</p>
+        <p id="community-guidelines" className="chat-warning">Never share passwords or payment details in chat. Creators cannot share phone numbers unless also registered as an escort. Use the Report button to send screenshot proof to our moderation team.</p>
       </section>
+
+      {reportOpen && person && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setReportOpen(false); }}
+        >
+          <section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="report-title">
+            <button className="modal-close" onClick={() => setReportOpen(false)} aria-label="Close"><X size={20} /></button>
+            <div className="eyebrow"><span className="eyebrow-line" /> SAFETY REPORT</div>
+            <h2 id="report-title">Report <em>{person.name}</em></h2>
+            <p className="auth-subtitle">Share what happened and attach a screenshot if available. Admins review every report and can suspend offending accounts.</p>
+            <form onSubmit={submitReport} className="auth-form">
+              <label>
+                Reason
+                <select name="reason" required defaultValue={reportReasons[0]}>
+                  {reportReasons.map((reason) => (
+                    <option key={reason} value={reason}>{reason}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Details
+                <textarea
+                  name="details"
+                  rows={4}
+                  minLength={10}
+                  maxLength={1000}
+                  placeholder="Explain what happened so our team can investigate…"
+                  required
+                />
+              </label>
+              <label>
+                Screenshot / image proof (optional, JPEG/PNG/WebP up to 5 MB)
+                <input name="evidence" type="file" accept="image/jpeg,image/png,image/webp" />
+              </label>
+              {reportError && <p className="form-error" role="alert">{reportError}</p>}
+              <button className="button button-coral auth-submit" type="submit" disabled={reportBusy}>
+                {reportBusy ? "Submitting…" : "Submit report"}
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
     </main>
   );
 }

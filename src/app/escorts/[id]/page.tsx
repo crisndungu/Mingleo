@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import EscortDetailsAccess from "@/components/EscortDetailsAccess";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { getCurrentUser } from "@/lib/auth";
 import db from "@/lib/db";
 
@@ -34,7 +35,7 @@ export default async function EscortDetailPage({
          JOIN payments fee ON fee.reference = p.escort_payment_reference AND fee.status = 'success'
          WHERE p.user_id = ? AND p.escort_enabled = 1
            AND p.verification_status = 'verified' AND p.profile_photo_key IS NOT NULL
-           AND u.age_confirmed = 1`,
+           AND u.age_confirmed = 1 AND u.banned_at IS NULL`,
       ).get(escortId) as
         | { id: number; name: string; bio: string; interests: string; city: string; profilePhotoKey: string | null }
         | undefined
@@ -64,11 +65,11 @@ export default async function EscortDetailPage({
               ) : (
                 <span className="person-portrait portrait-sage">{initials}</span>
               )}
-              <span className="escort-verified"><ShieldCheck size={13} /> Verified adult</span>
+              <span className="escort-verified"><VerifiedBadge showLabel label="Smile ID verified" /></span>
             </div>
             <div className="escort-detail-copy">
               <div className="product-kicker">{profile.city} · VERIFIED LISTING</div>
-              <h1>{profile.name}</h1>
+              <div className="person-name-line"><h1>{profile.name}</h1><VerifiedBadge /></div>
               <p>{profile.bio}</p>
               <div className="interest-list">
                 {profile.interests.split(",").map((item) => item.trim()).filter(Boolean).map((item) => <span key={item}>{item}</span>)}

@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { getCurrentUser } from "@/lib/auth";
 import { getDiscoverableCreators, getInitials } from "@/lib/creators";
-import { companions as sampleProfiles } from "@/lib/data";
+import { companions as sampleProfiles, openCountries } from "@/lib/data";
 import db from "@/lib/db";
 import SignupGuide from "@/components/SignupGuide";
 
@@ -42,16 +43,20 @@ export default async function DiscoverPage({
     user &&
     (user.role === "companion"
       ? user.membership_active
-      : ["KE", "NG", "US"].includes(user.country));
+      : (openCountries as readonly string[]).includes(user.country));
   const companions = db
     .prepare(
-      `SELECT id, display_name AS name, country, bio, interests
-       FROM users
-       WHERE role = 'companion' AND membership_active = 1
-         AND membership_expires_at > CURRENT_TIMESTAMP
-       ORDER BY created_at DESC`,
+      `SELECT u.id, u.display_name AS name, u.country, u.bio, u.interests,
+              CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS hasAvatar,
+              CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS smileVerified
+       FROM users u
+       LEFT JOIN creator_profiles p ON p.user_id = u.id
+       WHERE u.role = 'companion' AND u.membership_active = 1
+         AND u.membership_expires_at > CURRENT_TIMESTAMP
+         AND u.banned_at IS NULL
+       ORDER BY u.created_at DESC`,
     )
-    .all() as Companion[];
+    .all() as (Companion & { hasAvatar: number; smileVerified: number })[];
   const creators = getDiscoverableCreators(6);
 
   return (
@@ -111,13 +116,20 @@ export default async function DiscoverPage({
               const initials = getInitials(person.name);
               return (
                 <article className="discover-card" key={person.id}>
-                  <div className={`person-art person-art-${color}`}>
-                    <span className="person-art-number">{person.country}</span>
-                    <span className={`person-portrait portrait-${color}`}>{initials}</span>
-                    <span className="person-star">✳</span>
+                  <div className={`person-art person-art-${color} ${person.hasAvatar ? "person-art-photo" : ""}`}>
+                    {person.hasAvatar ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img className="person-photo" src={`/api/users/${person.id}/avatar`} alt={`${person.name} profile photo`} loading="lazy" />
+                    ) : (
+                      <>
+                        <span className={`person-portrait portrait-${color}`}>{initials}</span>
+                        <span className="person-star">✳</span>
+                      </>
+                    )}
+                    <span className={`person-art-number ${person.hasAvatar ? "person-photo-badge" : ""}`}>{person.country}</span>
                   </div>
                   <div className="person-details">
-                    <div className="person-name-line"><h3>{person.name}</h3></div>
+                    <div className="person-name-line"><h3>{person.name}</h3>{person.smileVerified === 1 && <VerifiedBadge />}</div>
                     <p>{person.bio}</p>
                     <div className="interest-list">{interests.map((interest) => <span key={interest}>{interest}</span>)}</div>
                     <Link className="person-message" href={`/inbox?person=${person.id}`}>
@@ -186,7 +198,7 @@ export default async function DiscoverPage({
                     </span>
                   </div>
                   <div className="person-details">
-                    <div className="person-name-line"><h3>{creator.name}</h3></div>
+                    <div className="person-name-line"><h3>{creator.name}</h3>{creator.smileVerified && <VerifiedBadge />}</div>
                     <p>{creator.bio || `Sharing content from ${creator.city}, Kenya.`}</p>
                     {creator.interests.length > 0 && (
                       <div className="interest-list">{creator.interests.map((interest) => <span key={interest}>{interest}</span>)}</div>

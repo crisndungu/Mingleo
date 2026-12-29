@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { containsPhoneNumber } from "@/lib/safety";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -54,6 +55,15 @@ export async function PATCH(request: Request) {
   }
   if (interests.length > 160) {
     return NextResponse.json({ error: "Interests must be 160 characters or fewer." }, { status: 400 });
+  }
+  const isRegisteredEscort = Boolean(
+    db.prepare("SELECT 1 FROM creator_profiles WHERE user_id = ? AND escort_enabled = 1").get(user.id),
+  );
+  if (!isRegisteredEscort && (containsPhoneNumber(bio) || containsPhoneNumber(interests))) {
+    return NextResponse.json(
+      { error: "Phone numbers cannot be shared in your profile unless you are also registered as an escort." },
+      { status: 400 },
+    );
   }
 
   db.prepare("UPDATE users SET display_name = ?, bio = ?, interests = ? WHERE id = ?").run(

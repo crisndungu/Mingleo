@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import HomeClient from "@/components/HomeClient";
-import { getDiscoverableCreators } from "@/lib/creators";
+import { getCommunitySpotlight, getDiscoverableCreators } from "@/lib/creators";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +28,7 @@ const structuredData = {
       name: "Mingleo",
       url: siteUrl,
       email: "hello@mingleo.com",
-      areaServed: ["KE", "NG", "US", "NL", "DE", "PT", "UG", "TZ"],
+      areaServed: ["KE", "NG", "US", "GB", "NL", "DE", "PT", "UG", "TZ"],
     },
     {
       "@type": "WebSite",
@@ -80,7 +80,9 @@ export default function HomePage() {
     postCount: creator.postCount,
     startingPriceKes: creator.startingPriceKes,
     hasAvatar: creator.hasAvatar,
+    smileVerified: creator.smileVerified,
   }));
+  const spotlight = getCommunitySpotlight(4);
 
   return (
     <>
@@ -88,7 +90,7 @@ export default function HomePage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
-      <HomeClient initialCreators={creators} />
+      <HomeClient initialCreators={creators} initialSpotlight={spotlight} />
     </>
   );
 }

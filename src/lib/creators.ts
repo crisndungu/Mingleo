@@ -13,6 +13,7 @@ export type DiscoverableCreator = {
   latestPostAt: string;
   latestTitle: string;
   hasAvatar: boolean;
+  smileVerified: boolean;
 };
 
 export type DiscoverablePost = {
@@ -23,6 +24,19 @@ export type DiscoverablePost = {
   mediaKind: "image" | "video" | "media";
   isViewOnce: boolean;
   createdAt: string;
+};
+
+export type CommunitySpotlightMember = {
+  id: number;
+  name: string;
+  country: string;
+  city: string;
+  bio: string;
+  interests: string[];
+  hasAvatar: boolean;
+  smileVerified: boolean;
+  badge: string;
+  href: string;
 };
 
 type RawCreatorRow = {
@@ -37,6 +51,7 @@ type RawCreatorRow = {
   latestPostAt: string;
   latestTitle: string;
   hasAvatar: number;
+  smileVerified: number;
 };
 
 function mapCreatorRow(row: RawCreatorRow): DiscoverableCreator {
@@ -55,6 +70,7 @@ function mapCreatorRow(row: RawCreatorRow): DiscoverableCreator {
     latestPostAt: row.latestPostAt,
     latestTitle: row.latestTitle,
     hasAvatar: Boolean(row.hasAvatar),
+    smileVerified: Boolean(row.smileVerified),
   };
 }
 
@@ -69,6 +85,7 @@ export function getDiscoverableCreators(limit?: number): DiscoverableCreator[] {
       u.bio,
       u.interests,
       CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS hasAvatar,
+      CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS smileVerified,
       COUNT(c.id) AS postCount,
       MIN(c.price_kes) AS startingPriceKes,
       MAX(c.created_at) AS latestPostAt,
@@ -84,7 +101,8 @@ export function getDiscoverableCreators(limit?: number): DiscoverableCreator[] {
     JOIN creator_content c ON c.creator_id = u.id AND c.published = 1
     WHERE p.creator_enabled = 1
       AND u.age_confirmed = 1
-    GROUP BY u.id, u.display_name, u.country, p.city, u.bio, u.interests, u.avatar_key
+      AND u.banned_at IS NULL
+    GROUP BY u.id, u.display_name, u.country, p.city, u.bio, u.interests, u.avatar_key, p.verification_status
     ORDER BY latestPostAt DESC, u.id DESC
     ${safeLimit ? "LIMIT ?" : ""}
   `;
@@ -108,6 +126,7 @@ export function getDiscoverableCreatorById(creatorId: number): {
         u.bio,
         u.interests,
         CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS hasAvatar,
+        CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS smileVerified,
         COUNT(c.id) AS postCount,
         MIN(c.price_kes) AS startingPriceKes,
         MAX(c.created_at) AS latestPostAt,
@@ -124,7 +143,8 @@ export function getDiscoverableCreatorById(creatorId: number): {
       WHERE u.id = ?
         AND p.creator_enabled = 1
         AND u.age_confirmed = 1
-      GROUP BY u.id, u.display_name, u.country, p.city, u.bio, u.interests, u.avatar_key`,
+        AND u.banned_at IS NULL
+      GROUP BY u.id, u.display_name, u.country, p.city, u.bio, u.interests, u.avatar_key, p.verification_status`,
     )
     .get(creatorId) as RawCreatorRow | undefined;
 
@@ -164,6 +184,76 @@ export function getDiscoverableCreatorById(creatorId: number): {
       createdAt: post.createdAt,
     })),
   };
+}
+
+export function getCommunitySpotlight(limit = 4): CommunitySpotlightMember[] {
+  const rows = db
+    .prepare(
+      `SELECT
+        u.id,
+        u.display_name AS name,
+        u.country,
+        COALESCE(NULLIF(p.city, ''), u.country) AS city,
+        u.bio,
+        u.interests,
+        u.role,
+        CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS hasAvatar,
+        CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS smileVerified,
+        COALESCE(p.creator_enabled, 0) AS creatorEnabled,
+        COALESCE(p.escort_enabled, 0) AS escortEnabled,
+        (SELECT COUNT(*) FROM creator_content c WHERE c.creator_id = u.id AND c.published = 1) AS postCount
+      FROM users u
+      LEFT JOIN creator_profiles p ON p.user_id = u.id
+      WHERE u.banned_at IS NULL
+        AND u.age_confirmed = 1
+        AND (
+          (u.role = 'companion' AND u.membership_active = 1 AND u.membership_expires_at > CURRENT_TIMESTAMP)
+          OR (p.creator_enabled = 1 AND EXISTS (SELECT 1 FROM creator_content c WHERE c.creator_id = u.id AND c.published = 1))
+          OR (p.escort_enabled = 1 AND p.verification_status = 'verified')
+        )
+      ORDER BY u.created_at DESC, u.id DESC
+      LIMIT ?`,
+    )
+    .all(limit) as {
+    id: number;
+    name: string;
+    country: string;
+    city: string;
+    bio: string;
+    interests: string;
+    role: string;
+    hasAvatar: number;
+    smileVerified: number;
+    creatorEnabled: number;
+    escortEnabled: number;
+    postCount: number;
+  }[];
+
+  return rows.map((row) => {
+    const isCreator = row.creatorEnabled === 1 && row.postCount > 0;
+    const isEscort = row.escortEnabled === 1 && row.smileVerified === 1;
+    const badge = isCreator ? "Creator" : isEscort ? "Verified" : "Companion";
+    const href = isCreator
+      ? `/creators/${row.id}`
+      : isEscort
+        ? `/escorts/${row.id}`
+        : "/discover";
+    return {
+      id: row.id,
+      name: row.name,
+      country: row.country,
+      city: row.city,
+      bio: row.bio || `New member from ${row.city}.`,
+      interests: row.interests
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean),
+      hasAvatar: Boolean(row.hasAvatar),
+      smileVerified: Boolean(row.smileVerified),
+      badge,
+      href,
+    };
+  });
 }
 
 export function getInitials(name: string) {

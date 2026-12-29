@@ -4,7 +4,8 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 
 const databasePath =
-  process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "mingleo.db");
+  process.env.DATABASE_PATH ??
+  (process.env.VERCEL ? "/tmp/mingleo.db" : path.join(process.cwd(), "data", "mingleo.db"));
 mkdirSync(path.dirname(databasePath), { recursive: true });
 
 const db = new Database(databasePath);
@@ -24,6 +25,9 @@ db.exec(`
     membership_active INTEGER NOT NULL DEFAULT 0,
     membership_expires_at TEXT,
     avatar_key TEXT,
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    banned_at TEXT,
+    banned_reason TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -51,6 +55,7 @@ db.exec(`
     member_completed INTEGER NOT NULL DEFAULT 0,
     companion_completed INTEGER NOT NULL DEFAULT 0,
     payment_reference TEXT,
+    kind TEXT NOT NULL DEFAULT 'companion',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -132,6 +137,22 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS verification_attempts_user_time
     ON verification_attempts(user_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reporter_id INTEGER NOT NULL REFERENCES users(id),
+    reported_user_id INTEGER NOT NULL REFERENCES users(id),
+    conversation_id INTEGER REFERENCES conversations(id),
+    reason TEXT NOT NULL,
+    details TEXT NOT NULL DEFAULT '',
+    evidence_key TEXT,
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'reviewed', 'dismissed', 'action_taken')),
+    admin_note TEXT NOT NULL DEFAULT '',
+    reviewed_by INTEGER REFERENCES users(id),
+    reviewed_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS reports_status_created ON reports(status, created_at DESC);
 
 `);
 
@@ -237,6 +258,9 @@ for (const [name, declaration] of [
   ["age_confirmed", "INTEGER NOT NULL DEFAULT 0"],
   ["membership_expires_at", "TEXT"],
   ["avatar_key", "TEXT"],
+  ["is_admin", "INTEGER NOT NULL DEFAULT 0"],
+  ["banned_at", "TEXT"],
+  ["banned_reason", "TEXT"],
 ] as const) {
   if (!userColumns.some((column) => column.name === name)) {
     db.exec(`ALTER TABLE users ADD COLUMN ${name} ${declaration}`);
@@ -262,6 +286,7 @@ for (const [name, declaration] of [
   ["member_completed", "INTEGER NOT NULL DEFAULT 0"],
   ["companion_completed", "INTEGER NOT NULL DEFAULT 0"],
   ["payment_reference", "TEXT"],
+  ["kind", "TEXT NOT NULL DEFAULT 'companion'"],
 ] as const) {
   if (!conversationColumns.some((column) => column.name === name)) {
     db.exec(`ALTER TABLE conversations ADD COLUMN ${name} ${declaration}`);
@@ -297,6 +322,9 @@ export type User = {
   bio: string;
   interests: string;
   age_confirmed: number;
+  is_admin?: number;
+  banned_at?: string | null;
+  banned_reason?: string | null;
 };
 
 export default db;

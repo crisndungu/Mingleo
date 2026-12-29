@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { getCurrentUser } from "@/lib/auth";
 import db from "@/lib/db";
 
@@ -31,6 +32,7 @@ export default async function EscortsPage() {
      WHERE p.escort_enabled = 1 AND p.verification_status = 'verified'
        AND p.profile_photo_key IS NOT NULL
        AND u.age_confirmed = 1
+       AND u.banned_at IS NULL
      ORDER BY p.created_at DESC`,
   ).all() as EscortProfile[];
 
@@ -55,10 +57,10 @@ export default async function EscortsPage() {
                     <span className="person-art-number">{profile.city}</span>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img className="escort-profile-photo" src={`/api/escorts/${profile.id}/photo`} alt={`${profile.name} profile portrait`} />
-                    <span className="escort-verified"><ShieldCheck size={13} /> Verified adult</span>
+                    <span className="escort-verified"><VerifiedBadge showLabel label="Verified" /></span>
                   </div>
                   <div className="person-details">
-                    <div className="person-name-line"><h3>{profile.name}</h3></div>
+                    <div className="person-name-line"><h3>{profile.name}</h3><VerifiedBadge /></div>
                     <p>{profile.bio}</p>
                     <div className="interest-list">
                       {profile.interests.split(",").map((item) => item.trim()).filter(Boolean).map((item) => <span key={item}>{item}</span>)}

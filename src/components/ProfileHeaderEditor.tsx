@@ -3,6 +3,7 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Camera, Check, ExternalLink, Pencil, Trash2, X } from "lucide-react";
+import VerifiedBadge from "@/components/VerifiedBadge";
 
 type InitialAccount = {
   id: number;
@@ -17,6 +18,7 @@ type InitialAccount = {
   hasAvatar: boolean;
   avatarKey: string | null;
   creatorPublic: boolean;
+  smileVerified: boolean;
 };
 
 function getInitials(name: string) {
@@ -203,7 +205,10 @@ export default function ProfileHeaderEditor({
               </span>
             )}
           </div>
-          <h2>{account.displayName}</h2>
+          <div className="person-name-line">
+            <h2>{account.displayName}</h2>
+            {account.smileVerified && <VerifiedBadge showLabel label="Smile ID verified" />}
+          </div>
           <p className="profile-hero-email">{account.email}</p>
           <p className="profile-hero-bio">{account.bio || "Add a short bio so people know what makes you great company."}</p>
           {interestsList.length > 0 && (

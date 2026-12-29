@@ -2,12 +2,15 @@ export const countries = [
   { code: "KE", name: "Kenya", currency: "KES", mark: "🇰🇪" },
   { code: "NG", name: "Nigeria", currency: "NGN", mark: "🇳🇬" },
   { code: "US", name: "United States", currency: "USD", mark: "🇺🇸" },
+  { code: "GB", name: "United Kingdom", currency: "GBP", mark: "🇬🇧" },
   { code: "NL", name: "Netherlands", currency: "EUR", mark: "🇳🇱" },
   { code: "DE", name: "Germany", currency: "EUR", mark: "🇩🇪" },
   { code: "PT", name: "Portugal", currency: "EUR", mark: "🇵🇹" },
   { code: "UG", name: "Uganda", currency: "UGX", mark: "🇺🇬" },
   { code: "TZ", name: "Tanzania", currency: "TZS", mark: "🇹🇿" },
 ] as const;
+
+export const openCountries = ["KE", "NG", "US", "GB"] as const;
 
 export type CountryCode = (typeof countries)[number]["code"];
 export type MemberRole = "member" | "companion";

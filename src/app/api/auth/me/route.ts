@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { isAdminUser } from "@/lib/admin";
 
 export const runtime = "nodejs";
 
@@ -14,6 +15,7 @@ export async function GET() {
       country: user.country,
       role: user.role,
       membershipActive: Boolean(user.membership_active),
+      isAdmin: isAdminUser(user),
     },
   });
 }

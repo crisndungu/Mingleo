@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import CreatorContentMarket from "@/components/CreatorContentMarket";
+import VerifiedBadge from "@/components/VerifiedBadge";
 import { getCurrentUser } from "@/lib/auth";
 import { getDiscoverableCreators, getInitials } from "@/lib/creators";
 
@@ -69,7 +70,7 @@ export default async function CreatorsPage({
                     </span>
                   </div>
                   <div className="person-details">
-                    <div className="person-name-line"><h3>{creator.name}</h3></div>
+                    <div className="person-name-line"><h3>{creator.name}</h3>{creator.smileVerified && <VerifiedBadge />}</div>
                     <p>{creator.bio || `Sharing content from ${creator.city}, Kenya.`}</p>
                     {creator.interests.length > 0 && (
                       <div className="interest-list">

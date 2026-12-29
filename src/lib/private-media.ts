@@ -8,7 +8,8 @@ const maximumAvatarBytes = 5 * 1024 * 1024;
 function dataDirectory() {
   const databasePath = path.resolve(
     /*turbopackIgnore: true*/
-    process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "mingleo.db"),
+    process.env.DATABASE_PATH ??
+      (process.env.VERCEL ? "/tmp/mingleo.db" : path.join(process.cwd(), "data", "mingleo.db")),
   );
   return path.dirname(databasePath);
 }
@@ -19,6 +20,10 @@ function mediaDirectory() {
 
 function avatarsDirectory() {
   return path.join(dataDirectory(), "avatars");
+}
+
+function reportEvidenceDirectory() {
+  return path.join(dataDirectory(), "report-evidence");
 }
 
 export function getPrivateMediaPath(storageKey: string) {
@@ -65,6 +70,29 @@ export async function readAvatar(avatarKey: string) {
 
 export async function removeAvatar(avatarKey: string) {
   await unlink(getAvatarPath(avatarKey));
+}
+
+export function getReportEvidencePath(evidenceKey: string) {
+  if (!/^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(evidenceKey)) {
+    throw new Error("Stored evidence key is invalid.");
+  }
+  return path.join(reportEvidenceDirectory(), evidenceKey);
+}
+
+export async function saveReportEvidence(evidenceKey: string, value: Buffer) {
+  if (value.length > maximumAvatarBytes) throw new Error("Evidence images must be 5 MB or smaller.");
+  await mkdir(reportEvidenceDirectory(), { recursive: true, mode: 0o700 });
+  const evidencePath = getReportEvidencePath(evidenceKey);
+  await writeFile(evidencePath, value, { flag: "wx", mode: 0o600 });
+  return evidencePath;
+}
+
+export async function readReportEvidence(evidenceKey: string) {
+  return readFile(getReportEvidencePath(evidenceKey));
+}
+
+export async function removeReportEvidence(evidenceKey: string) {
+  await unlink(getReportEvidencePath(evidenceKey));
 }
 
 export { maximumAvatarBytes, maximumUploadBytes };

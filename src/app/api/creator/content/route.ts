@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { encryptPrivateMedia } from "@/lib/intasend";
 import { maximumUploadBytes, removePrivateMedia, savePrivateMedia } from "@/lib/private-media";
+import { containsPhoneNumber } from "@/lib/safety";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -95,9 +96,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Creator content is currently available in Kenya." }, { status: 403 });
   }
   const profile = db.prepare(
-    `SELECT creator_enabled, creator_price_kes
+    `SELECT creator_enabled, escort_enabled, creator_price_kes
      FROM creator_profiles WHERE user_id = ?`,
-  ).get(user.id) as { creator_enabled: number; creator_price_kes: number | null } | undefined;
+  ).get(user.id) as { creator_enabled: number; escort_enabled: number; creator_price_kes: number | null } | undefined;
   if (!profile?.creator_enabled) {
     return NextResponse.json({ error: "Enable your creator profile first." }, { status: 403 });
   }
@@ -128,6 +129,12 @@ export async function POST(request: Request) {
   }
   if (!title || title.length > 80 || preview.length > 240) {
     return NextResponse.json({ error: "Add a title (up to 80 characters) and a short preview (up to 240)." }, { status: 400 });
+  }
+  if (!profile.escort_enabled && (containsPhoneNumber(title) || containsPhoneNumber(preview))) {
+    return NextResponse.json(
+      { error: "Creators cannot share phone numbers in posts unless also registered as an escort." },
+      { status: 400 },
+    );
   }
   if (priceKes === null || !Number.isSafeInteger(priceKes) || priceKes < 10 || priceKes > 100_000) {
     return NextResponse.json({ error: "Set a price for this post between KES 10 and KES 100,000." }, { status: 400 });

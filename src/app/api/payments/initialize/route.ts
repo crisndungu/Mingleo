@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { getConversationForPeer } from "@/lib/conversations";
 import { intasendRequest, isIntaSendConfigured } from "@/lib/intasend";
 import { companionMembershipPrice, conversationPrice } from "@/lib/payments";
+import { openCountries } from "@/lib/data";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -146,7 +147,7 @@ export async function POST(request: Request) {
     if (!Number.isSafeInteger(personId) || personId < 1) {
       return NextResponse.json({ error: "Choose a companion before starting a $5 conversation." }, { status: 400 });
     }
-    if (!["KE", "NG", "US"].includes(user.country)) {
+    if (!(openCountries as readonly string[]).includes(user.country)) {
       return NextResponse.json({ error: "Conversation checkout is not available for your country." }, { status: 400 });
     }
     const conversation = getConversationForPeer(user, personId, true);

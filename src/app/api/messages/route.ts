@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getConversationForPeer } from "@/lib/conversations";
+import { openCountries } from "@/lib/data";
+import { containsPhoneNumber } from "@/lib/safety";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -8,7 +10,7 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to view messages." }, { status: 401 });
-  if (user.role === "member" && !["KE", "NG", "US"].includes(user.country)) {
+  if (user.role === "member" && !(openCountries as readonly string[]).includes(user.country)) {
     return NextResponse.json({ error: "Conversation checkout is not available for your country." }, { status: 403 });
   }
   const peerId = Number(new URL(request.url).searchParams.get("person"));
@@ -40,6 +42,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     messages,
     conversationId: conversation.id,
+    conversationKind: conversation.kind,
     memberCompleted: Boolean(conversation.member_completed),
     companionCompleted: Boolean(conversation.companion_completed),
   });
@@ -48,7 +51,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to send messages." }, { status: 401 });
-  if (user.role === "member" && !["KE", "NG", "US"].includes(user.country)) {
+  if (user.role === "member" && !(openCountries as readonly string[]).includes(user.country)) {
     return NextResponse.json({ error: "Conversation checkout is not available for your country." }, { status: 403 });
   }
   const body = (await request.json()) as Record<string, unknown>;
@@ -71,6 +74,24 @@ export async function POST(request: Request) {
   if (conversation.status !== "active" || conversation.member_completed || conversation.companion_completed) {
     return NextResponse.json({ error: "This conversation is being closed and can no longer receive messages." }, { status: 409 });
   }
+
+  if (conversation.kind !== "escort" && containsPhoneNumber(message)) {
+    const isRegisteredEscort = Boolean(
+      db
+        .prepare("SELECT 1 FROM creator_profiles WHERE user_id = ? AND escort_enabled = 1")
+        .get(user.id),
+    );
+    if (!isRegisteredEscort) {
+      return NextResponse.json(
+        {
+          error:
+            "Phone numbers cannot be shared here. Creators can only share numbers if also registered as an escort.",
+        },
+        { status: 400 },
+      );
+    }
+  }
+
   db.prepare("INSERT INTO messages (conversation_id, sender_id, body) VALUES (?, ?, ?)").run(
     conversation.id,
     user.id,

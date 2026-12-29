@@ -88,6 +88,7 @@ export default async function ProfileSettingsPage() {
                   hasAvatar,
                   avatarKey: extra?.avatarKey ?? null,
                   creatorPublic,
+                  smileVerified: creatorRow?.verificationStatus === "verified",
                 }}
               />
 

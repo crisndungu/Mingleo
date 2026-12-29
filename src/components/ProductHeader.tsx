@@ -8,13 +8,18 @@ import { ArrowLeft, LogOut } from "lucide-react";
 export default function ProductHeader() {
   const router = useRouter();
   const [signedIn, setSignedIn] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
     fetch("/api/auth/me")
       .then(async (response) => {
-        const data = (await response.json()) as { user: unknown };
+        const data = (await response.json()) as { user: { isAdmin?: boolean } | null };
         setSignedIn(Boolean(data.user));
+        setIsAdmin(Boolean(data.user?.isAdmin));
       })
-      .catch(() => setSignedIn(false));
+      .catch(() => {
+        setSignedIn(false);
+        setIsAdmin(false);
+      });
   }, []);
 
   return (
@@ -30,6 +35,7 @@ export default function ProductHeader() {
             <Link href="/inbox">Inbox</Link>
             <Link href="/dashboard">My space</Link>
             <Link href="/settings/profile">My profile</Link>
+            {isAdmin && <Link href="/admin">Admin</Link>}
             <button
               className="sign-in"
               onClick={async () => {
