@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { getOrCreateGuestToken } from "@/lib/guest";
 import { getConversationForPeer } from "@/lib/conversations";
 import { intasendRequest, isIntaSendConfigured } from "@/lib/intasend";
 import { companionMembershipPrice, conversationPrice } from "@/lib/payments";
@@ -18,7 +19,6 @@ type CheckoutResult = {
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Sign in before starting checkout." }, { status: 401 });
   if (!isIntaSendConfigured()) {
     return NextResponse.json({ error: "Secure checkout setup is incomplete. Please contact support." }, { status: 503 });
   }
@@ -33,6 +33,101 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Invalid checkout request." }, { status: 400 });
   }
+
+  // Allow guest checkout specifically for unlocking creator content without signing in
+  if (!user && body.purpose === "creator_content") {
+    const requestedContentId = Number(body.contentId);
+    const guestEmail = typeof body.guestEmail === "string" ? body.guestEmail.trim().toLowerCase() : "";
+    if (!Number.isSafeInteger(requestedContentId) || requestedContentId < 1) {
+      return NextResponse.json({ error: "Choose an available creator post." }, { status: 400 });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail) || guestEmail.length > 254) {
+      return NextResponse.json({ error: "Enter a valid email address for your payment receipt." }, { status: 400 });
+    }
+
+    const content = await db.queryOne<{
+      creator_id: number;
+      price_kes: number;
+      published: number;
+    }>(
+      `SELECT c.creator_id, c.price_kes, c.published
+       FROM creator_content c
+       JOIN creator_profiles p ON p.user_id = c.creator_id
+       JOIN users u ON u.id = c.creator_id
+       WHERE c.id = ? AND p.creator_enabled = 1 AND u.banned_at IS NULL`,
+      [requestedContentId],
+    );
+    if (!content || !content.published) {
+      return NextResponse.json({ error: "This creator item is not available." }, { status: 404 });
+    }
+
+    const guestToken = await getOrCreateGuestToken();
+    const existingUnlock = await db.queryOne<{ viewed_at: string | Date | null }>(
+      "SELECT viewed_at FROM guest_content_unlocks WHERE content_id = ? AND guest_token = ?",
+      [requestedContentId, guestToken],
+    );
+    if (existingUnlock) {
+      return NextResponse.json(
+        {
+          error: existingUnlock.viewed_at
+            ? "This view-once item has already been viewed."
+            : "You already unlocked this item. Refresh to view it.",
+        },
+        { status: 409 },
+      );
+    }
+
+    const existingPending = await db.queryOne<{ authorization_url: string | null }>(
+      `SELECT authorization_url FROM guest_payments
+       WHERE content_id = ? AND guest_token = ? AND status = 'pending'
+       ORDER BY created_at DESC LIMIT 1`,
+      [requestedContentId, guestToken],
+    );
+    if (existingPending?.authorization_url) {
+      return NextResponse.json({ authorizationUrl: existingPending.authorization_url });
+    }
+
+    const reference = `mingleo_g_${randomUUID().replaceAll("-", "")}`;
+    const appUrl = new URL(process.env.APP_URL ?? "http://localhost:3000").origin;
+    let result: CheckoutResult;
+    try {
+      result = await intasendRequest<CheckoutResult>("/api/v1/checkout/", {
+        first_name: "Mingleo",
+        last_name: "Guest",
+        email: guestEmail,
+        host: appUrl,
+        amount: content.price_kes,
+        currency: "KES",
+        api_ref: reference,
+        redirect_url: `${appUrl}/api/payments/callback?reference=${encodeURIComponent(reference)}`,
+        comment: "Mingleo creator content unlock",
+      });
+    } catch (error) {
+      console.error("IntaSend guest checkout initialization failed.", error);
+      return NextResponse.json({ error: "Checkout could not be started. Please try again." }, { status: 502 });
+    }
+
+    const authorizationUrl = result.url ?? result.checkout_url;
+    const invoiceId = result.invoice?.invoice_id ?? result.invoice_id;
+    if (
+      typeof authorizationUrl !== "string" ||
+      !authorizationUrl.startsWith("https://") ||
+      typeof invoiceId !== "string" ||
+      !invoiceId
+    ) {
+      return NextResponse.json({ error: "IntaSend returned an incomplete checkout response." }, { status: 502 });
+    }
+
+    await db.execute(
+      `INSERT INTO guest_payments
+       (reference, guest_token, email, content_id, amount, currency, authorization_url, invoice_id)
+       VALUES (?, ?, ?, ?, ?, 'KES', ?, ?)`,
+      [reference, guestToken, guestEmail, requestedContentId, content.price_kes, authorizationUrl, invoiceId],
+    );
+    return NextResponse.json({ authorizationUrl });
+  }
+
+  if (!user) return NextResponse.json({ error: "Sign in before starting checkout." }, { status: 401 });
 
   let purpose:
     | "companion_membership"

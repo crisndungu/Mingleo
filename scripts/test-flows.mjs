@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
 
 const BASE_URL = process.env.TEST_BASE_URL ?? "http://127.0.0.1:3123";
 
@@ -171,7 +170,36 @@ async function run() {
 
   const creatorPage = await request(`/creators/${found.id}`);
   assert.equal(creatorPage.res.status, 200, "Public creator profile page should return 200");
-  assert.ok(creatorPage.text.includes("Studio Lighting Set v2"));
+  assert.ok(creatorPage.text.includes("Zuri Creator"));
+
+  // Guest can browse creator content & shared post link without signing in
+  const guestContentApi = await request(`/api/creator/content?postId=${post1Id}`);
+  assert.equal(guestContentApi.res.status, 200, "Guest should be able to view creator post metadata");
+  assert.equal(guestContentApi.json.content.length, 1);
+
+  const sharedPostPage = await request(`/creators/${found.id}/posts/${post1Id}`);
+  assert.equal(sharedPostPage.res.status, 200, "Shared post page should return 200 for guests");
+  assert.ok(sharedPostPage.text.includes("Studio Lighting Set v2"));
+
+  // Chat & AI companion bot require sign-in
+  const guestBotAttempt = await request("/api/bot/chat?persona=aria");
+  assert.equal(guestBotAttempt.res.status, 401, "Guest must not access AI bot chat without signing in");
+
+  const authedBotGet = await request("/api/bot/chat?persona=aria", {}, ukCookie);
+  assert.equal(authedBotGet.res.status, 200, "Signed-in user should load AI companion greeting");
+  assert.ok(authedBotGet.json.messages.length >= 1);
+
+  const authedBotPost = await request(
+    "/api/bot/chat",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ persona: "aria", message: "Hey Aria, keeping me company tonight?" }),
+    },
+    ukCookie,
+  );
+  assert.equal(authedBotPost.res.status, 200, "Signed-in user should receive AI companion reply");
+  assert.ok(authedBotPost.json.messages.length >= 3);
 
   // 6. Report submission with screenshot evidence
   const meCreator = await request("/api/auth/me", {}, creatorCookie);

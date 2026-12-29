@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { getGuestToken } from "@/lib/guest";
 import { encryptPrivateMedia } from "@/lib/intasend";
 import { maximumUploadBytes, removePrivateMedia, savePrivateMedia } from "@/lib/private-media";
 import { containsPhoneNumber } from "@/lib/safety";
@@ -27,66 +28,107 @@ function isSupportedMedia(type: string, bytes: Buffer) {
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
+  const guestToken = user ? null : await getGuestToken();
   const params = new URL(request.url).searchParams;
   const mine = params.get("mine") === "1";
   const creatorIdParam = params.get("creatorId");
+  const postIdParam = params.get("postId");
   const filterCreatorId = creatorIdParam !== null ? Number(creatorIdParam) : null;
+  const filterPostId = postIdParam !== null ? Number(postIdParam) : null;
+
   if (filterCreatorId !== null && (!Number.isSafeInteger(filterCreatorId) || filterCreatorId < 1)) {
     return NextResponse.json({ error: "Invalid creator ID." }, { status: 400 });
   }
-  if (!user || !user.age_confirmed) {
-    return NextResponse.json({ error: "Sign in with an adult account to browse creator content." }, { status: 401 });
+  if (filterPostId !== null && (!Number.isSafeInteger(filterPostId) || filterPostId < 1)) {
+    return NextResponse.json({ error: "Invalid post ID." }, { status: 400 });
   }
-  if (user.country !== "KE") {
-    return NextResponse.json({ error: "Creator content is currently available in Kenya." }, { status: 403 });
+
+  if (mine) {
+    if (!user || !user.age_confirmed) {
+      return NextResponse.json({ error: "Sign in with an adult account to manage your content." }, { status: 401 });
+    }
+    if (user.country !== "KE") {
+      return NextResponse.json({ error: "Creator content is currently available in Kenya." }, { status: 403 });
+    }
+    const rows = await db.queryAll(
+      `SELECT c.id, c.creator_id AS "creatorId", u.display_name AS "creatorName",
+              c.title, c.preview, c.price_kes AS "priceKes", c.media_type AS "mediaType",
+              c.is_view_once AS "isViewOnce", c.published AS published,
+              c.created_at AS "createdAt",
+              (SELECT COUNT(*) FROM content_unlocks x2 WHERE x2.content_id = c.id) +
+              (SELECT COUNT(*) FROM guest_content_unlocks gx2 WHERE gx2.content_id = c.id) AS "unlockCount",
+              1 AS "isOwner"
+       FROM creator_content c
+       JOIN users u ON u.id = c.creator_id
+       WHERE c.creator_id = ?
+       ORDER BY c.created_at DESC, c.id DESC`,
+      [user.id],
+    );
+    return NextResponse.json({ content: rows });
   }
-  const rows = mine
-    ? await db.queryAll(
-        `SELECT c.id, c.creator_id AS "creatorId", u.display_name AS "creatorName",
-                c.title, c.preview, c.price_kes AS "priceKes", c.media_type AS "mediaType",
-                c.is_view_once AS "isViewOnce", c.published AS published,
-                c.created_at AS "createdAt",
-                (SELECT COUNT(*) FROM content_unlocks x2 WHERE x2.content_id = c.id) AS "unlockCount",
-                1 AS "isOwner"
-         FROM creator_content c
-         JOIN users u ON u.id = c.creator_id
-         WHERE c.creator_id = ?
-         ORDER BY c.created_at DESC, c.id DESC`,
-        [user.id],
-      )
-    : filterCreatorId !== null
-      ? await db.queryAll(
-          `SELECT c.id, c.creator_id AS "creatorId", u.display_name AS "creatorName",
-                  c.title, c.preview, c.price_kes AS "priceKes", c.media_type AS "mediaType",
-                  c.is_view_once AS "isViewOnce", c.published AS published,
-                  c.created_at AS "createdAt", x.id AS "unlockId", x.viewed_at AS "viewedAt",
-                  CASE WHEN c.creator_id = ? THEN 1 ELSE 0 END AS "isOwner"
-           FROM creator_content c
-           JOIN users u ON u.id = c.creator_id
-           JOIN creator_profiles p ON p.user_id = c.creator_id
-           LEFT JOIN content_unlocks x ON x.content_id = c.id AND x.viewer_id = ?
-           WHERE c.published = 1 AND p.creator_enabled = 1
-             AND u.age_confirmed = 1
-             AND c.creator_id = ?
-           ORDER BY c.created_at DESC, c.id DESC`,
-          [user.id, user.id, filterCreatorId],
-        )
-      : await db.queryAll(
-          `SELECT c.id, c.creator_id AS "creatorId", u.display_name AS "creatorName",
-                  c.title, c.preview, c.price_kes AS "priceKes", c.media_type AS "mediaType",
-                  c.is_view_once AS "isViewOnce", c.published AS published,
-                  c.created_at AS "createdAt", x.id AS "unlockId", x.viewed_at AS "viewedAt",
-                  CASE WHEN c.creator_id = ? THEN 1 ELSE 0 END AS "isOwner"
-           FROM creator_content c
-           JOIN users u ON u.id = c.creator_id
-           JOIN creator_profiles p ON p.user_id = c.creator_id
-           LEFT JOIN content_unlocks x ON x.content_id = c.id AND x.viewer_id = ?
-           WHERE c.published = 1 AND p.creator_enabled = 1
-             AND u.age_confirmed = 1
-             AND c.creator_id != ?
-           ORDER BY c.created_at DESC, c.id DESC`,
-          [user.id, user.id, user.id],
-        );
+
+  const conditions = ["c.published = 1", "p.creator_enabled = 1", "u.age_confirmed = 1", "u.banned_at IS NULL"];
+  const whereParams: unknown[] = [];
+  if (filterCreatorId !== null) {
+    conditions.push("c.creator_id = ?");
+    whereParams.push(filterCreatorId);
+  } else if (filterPostId !== null) {
+    conditions.push("c.id = ?");
+    whereParams.push(filterPostId);
+  } else if (user) {
+    conditions.push("c.creator_id != ?");
+    whereParams.push(user.id);
+  }
+
+  if (user) {
+    const rows = await db.queryAll(
+      `SELECT c.id, c.creator_id AS "creatorId", u.display_name AS "creatorName",
+              c.title, c.preview, c.price_kes AS "priceKes", c.media_type AS "mediaType",
+              c.is_view_once AS "isViewOnce", c.published AS published,
+              c.created_at AS "createdAt", x.id AS "unlockId", x.viewed_at AS "viewedAt",
+              CASE WHEN c.creator_id = ? THEN 1 ELSE 0 END AS "isOwner"
+       FROM creator_content c
+       JOIN users u ON u.id = c.creator_id
+       JOIN creator_profiles p ON p.user_id = c.creator_id
+       LEFT JOIN content_unlocks x ON x.content_id = c.id AND x.viewer_id = ?
+       WHERE ${conditions.join(" AND ")}
+       ORDER BY c.created_at DESC, c.id DESC`,
+      [user.id, user.id, ...whereParams],
+    );
+    return NextResponse.json({ content: rows });
+  }
+
+  if (guestToken) {
+    const rows = await db.queryAll(
+      `SELECT c.id, c.creator_id AS "creatorId", u.display_name AS "creatorName",
+              c.title, c.preview, c.price_kes AS "priceKes", c.media_type AS "mediaType",
+              c.is_view_once AS "isViewOnce", c.published AS published,
+              c.created_at AS "createdAt", gx.id AS "unlockId", gx.viewed_at AS "viewedAt",
+              0 AS "isOwner"
+       FROM creator_content c
+       JOIN users u ON u.id = c.creator_id
+       JOIN creator_profiles p ON p.user_id = c.creator_id
+       LEFT JOIN guest_content_unlocks gx ON gx.content_id = c.id AND gx.guest_token = ?
+       WHERE ${conditions.join(" AND ")}
+       ORDER BY c.created_at DESC, c.id DESC`,
+      [guestToken, ...whereParams],
+    );
+    return NextResponse.json({ content: rows });
+  }
+
+  const rows = await db.queryAll(
+    `SELECT c.id, c.creator_id AS "creatorId", u.display_name AS "creatorName",
+            c.title, c.preview, c.price_kes AS "priceKes", c.media_type AS "mediaType",
+            c.is_view_once AS "isViewOnce", c.published AS published,
+            c.created_at AS "createdAt", NULL AS "unlockId", NULL AS "viewedAt",
+            0 AS "isOwner"
+     FROM creator_content c
+     JOIN users u ON u.id = c.creator_id
+     JOIN creator_profiles p ON p.user_id = c.creator_id
+     WHERE ${conditions.join(" AND ")}
+     ORDER BY c.created_at DESC, c.id DESC`,
+    whereParams,
+  );
   return NextResponse.json({ content: rows });
 }
 

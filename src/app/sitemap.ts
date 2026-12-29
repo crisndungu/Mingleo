@@ -37,7 +37,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const creatorRoutes: MetadataRoute.Sitemap = creators.map((creator) => ({
     url: `${baseUrl}/creators/${creator.id}`,
-    lastModified: new Date(creator.latestPostAt.replace(" ", "T") + "Z"),
+    lastModified: new Date(creator.latestPostAt),
     changeFrequency: "weekly",
     priority: 0.7,
   }));

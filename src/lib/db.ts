@@ -299,6 +299,39 @@ async function ensurePgSchema(): Promise<void> {
           data BYTEA NOT NULL,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+
+        CREATE TABLE IF NOT EXISTS guest_payments (
+          reference TEXT PRIMARY KEY,
+          guest_token TEXT NOT NULL,
+          email TEXT NOT NULL,
+          content_id INTEGER NOT NULL REFERENCES creator_content(id),
+          amount INTEGER NOT NULL,
+          currency TEXT NOT NULL,
+          authorization_url TEXT,
+          invoice_id TEXT,
+          status TEXT NOT NULL DEFAULT 'pending',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS guest_content_unlocks (
+          id SERIAL PRIMARY KEY,
+          content_id INTEGER NOT NULL REFERENCES creator_content(id),
+          guest_token TEXT NOT NULL,
+          payment_reference TEXT NOT NULL UNIQUE REFERENCES guest_payments(reference),
+          viewed_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE(content_id, guest_token)
+        );
+
+        CREATE TABLE IF NOT EXISTS bot_messages (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          persona TEXT NOT NULL DEFAULT 'aria',
+          sender_role TEXT NOT NULL CHECK(sender_role IN ('user', 'bot')),
+          body TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS bot_messages_user_persona ON bot_messages(user_id, persona, id);
       `);
     })().catch((err) => {
       pgInitPromise = null;
@@ -532,6 +565,36 @@ function getSqlite(): Database.Database {
       data BLOB NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS guest_payments (
+      reference TEXT PRIMARY KEY,
+      guest_token TEXT NOT NULL,
+      email TEXT NOT NULL,
+      content_id INTEGER NOT NULL REFERENCES creator_content(id),
+      amount INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      authorization_url TEXT,
+      invoice_id TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS guest_content_unlocks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      content_id INTEGER NOT NULL REFERENCES creator_content(id),
+      guest_token TEXT NOT NULL,
+      payment_reference TEXT NOT NULL UNIQUE REFERENCES guest_payments(reference),
+      viewed_at TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(content_id, guest_token)
+    );
+    CREATE TABLE IF NOT EXISTS bot_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      persona TEXT NOT NULL DEFAULT 'aria',
+      sender_role TEXT NOT NULL CHECK(sender_role IN ('user', 'bot')),
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS bot_messages_user_persona ON bot_messages(user_id, persona, id);
   `);
 
   const userColumns = sqlite.prepare("PRAGMA table_info(users)").all() as { name: string }[];

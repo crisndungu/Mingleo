@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Eye, LockKeyhole, Play, Sparkles } from "lucide-react";
+import { Check, Eye, LockKeyhole, Play, Share2, Sparkles, X } from "lucide-react";
 
 type CreatorItem = {
   id: number;
@@ -18,21 +18,46 @@ type CreatorItem = {
   isOwner?: number;
 };
 
-export default function CreatorContentMarket({ creatorId }: { creatorId?: number }) {
+export default function CreatorContentMarket({
+  creatorId,
+  postId,
+}: {
+  creatorId?: number;
+  postId?: number;
+}) {
   const [items, setItems] = useState<CreatorItem[]>([]);
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [guestPromptItem, setGuestPromptItem] = useState<CreatorItem | null>(null);
+  const [guestEmail, setGuestEmail] = useState("");
   const [activeMedia, setActiveMedia] = useState<{ id: number; url: string; type: string } | null>(null);
-  const endpoint = creatorId ? `/api/creator/content?creatorId=${creatorId}` : "/api/creator/content";
+
+  const endpoint = postId
+    ? `/api/creator/content?postId=${postId}`
+    : creatorId
+      ? `/api/creator/content?creatorId=${creatorId}`
+      : "/api/creator/content";
 
   useEffect(() => {
     let active = true;
-    fetch(endpoint)
-      .then(async (response) => {
+    Promise.all([
+      fetch(endpoint).then(async (response) => {
         const result = (await response.json()) as { content?: CreatorItem[]; error?: string };
         if (!response.ok) throw new Error(result.error ?? "Creator content could not be loaded.");
-        if (active) setItems(result.content ?? []);
+        return result.content ?? [];
+      }),
+      fetch("/api/auth/me")
+        .then(async (r) => Boolean(((await r.json()) as { user: unknown }).user))
+        .catch(() => false),
+    ])
+      .then(([content, isAuth]) => {
+        if (active) {
+          setItems(content);
+          setSignedIn(isAuth);
+        }
       })
       .catch((loadError: unknown) => {
         if (active) setError(loadError instanceof Error ? loadError.message : "Creator content could not be loaded.");
@@ -57,14 +82,18 @@ export default function CreatorContentMarket({ creatorId }: { creatorId?: number
     setItems(result.content ?? []);
   }
 
-  async function unlock(item: CreatorItem) {
+  async function startUnlock(item: CreatorItem, emailForGuest?: string) {
     setError("");
     setBusyId(item.id);
     try {
       const response = await fetch("/api/payments/initialize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ purpose: "creator_content", contentId: item.id }),
+        body: JSON.stringify({
+          purpose: "creator_content",
+          contentId: item.id,
+          ...(emailForGuest ? { guestEmail: emailForGuest } : {}),
+        }),
       });
       const result = (await response.json()) as { authorizationUrl?: string; error?: string };
       if (!response.ok || !result.authorizationUrl) {
@@ -75,6 +104,21 @@ export default function CreatorContentMarket({ creatorId }: { creatorId?: number
       setError(unlockError instanceof Error ? unlockError.message : "Secure checkout could not be started.");
       setBusyId(null);
     }
+  }
+
+  function handleUnlockClick(item: CreatorItem) {
+    if (signedIn) {
+      void startUnlock(item);
+    } else {
+      setError("");
+      setGuestPromptItem(item);
+    }
+  }
+
+  async function submitGuestUnlock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!guestPromptItem) return;
+    await startUnlock(guestPromptItem, guestEmail);
   }
 
   async function viewOnce(item: CreatorItem) {
@@ -97,6 +141,29 @@ export default function CreatorContentMarket({ creatorId }: { creatorId?: number
     }
   }
 
+  async function copyShareLink(item: CreatorItem) {
+    const shareUrl = `${window.location.origin}/creators/${item.creatorId}/posts/${item.id}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `${item.title} by ${item.creatorName}`,
+          text: item.preview || `Unlock ${item.title} on Mingleo`,
+          url: shareUrl,
+        });
+        return;
+      }
+    } catch {
+      // Fallback to clipboard copy if user cancels native share or share fails
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedId(item.id);
+      window.setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 2500);
+    } catch {
+      setError(`Copy this link to share: ${shareUrl}`);
+    }
+  }
+
   if (loading) return <p className="loading-note">Loading creator content…</p>;
 
   return (
@@ -105,7 +172,7 @@ export default function CreatorContentMarket({ creatorId }: { creatorId?: number
       {items.length === 0 ? (
         <div className="empty-state">No creator content is available yet. Check back soon.</div>
       ) : (
-        <div className="creator-market-grid">
+        <div className={postId ? "creator-single-grid" : "creator-market-grid"}>
           {items.map((item) => {
             const unlocked = item.unlockId !== null;
             const isViewOnce = item.isViewOnce !== 0;
@@ -126,23 +193,43 @@ export default function CreatorContentMarket({ creatorId }: { creatorId?: number
                     )}
                     {!creatorId && (isViewOnce ? " · VIEW ONCE" : " · PAID POST")}
                   </p>
-                  <h2>{item.title}</h2>
+                  <h2>
+                    <Link href={`/creators/${item.creatorId}/posts/${item.id}`}>{item.title}</Link>
+                  </h2>
                   {item.preview && <p>{item.preview}</p>}
                   <div className="creator-market-actions">
                     <span>KES {item.priceKes.toLocaleString()}</span>
-                    {isOwner ? (
-                      <span className="creator-viewed">Your post</span>
-                    ) : !unlocked ? (
-                      <button className="button button-dark button-small" disabled={busyId === item.id} onClick={() => void unlock(item)}>
-                        <LockKeyhole size={13} /> {busyId === item.id ? "Opening checkout…" : "Unlock"}
+                    <div className="creator-action-group">
+                      <button
+                        type="button"
+                        className="profile-chip-btn"
+                        onClick={() => void copyShareLink(item)}
+                        title="Share link"
+                      >
+                        {copiedId === item.id ? <><Check size={12} /> Copied</> : <><Share2 size={12} /> Share</>}
                       </button>
-                    ) : viewed ? (
-                      <span className="creator-viewed"><Eye size={14} /> Viewed</span>
-                    ) : (
-                      <button className="button button-coral button-small" disabled={busyId === item.id} onClick={() => void viewOnce(item)}>
-                        <Play size={13} /> {busyId === item.id ? "Opening…" : isViewOnce ? "View once" : "Open post"}
-                      </button>
-                    )}
+                      {isOwner ? (
+                        <span className="creator-viewed">Your post</span>
+                      ) : !unlocked ? (
+                        <button
+                          className="button button-dark button-small"
+                          disabled={busyId === item.id}
+                          onClick={() => handleUnlockClick(item)}
+                        >
+                          <LockKeyhole size={13} /> {busyId === item.id ? "Opening…" : "Unlock"}
+                        </button>
+                      ) : viewed ? (
+                        <span className="creator-viewed"><Eye size={14} /> Viewed</span>
+                      ) : (
+                        <button
+                          className="button button-coral button-small"
+                          disabled={busyId === item.id}
+                          onClick={() => void viewOnce(item)}
+                        >
+                          <Play size={13} /> {busyId === item.id ? "Opening…" : isViewOnce ? "View once" : "Open post"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </article>
@@ -150,6 +237,43 @@ export default function CreatorContentMarket({ creatorId }: { creatorId?: number
           })}
         </div>
       )}
+
+      {guestPromptItem && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setGuestPromptItem(null); }}
+        >
+          <section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="guest-checkout-title">
+            <button className="modal-close" onClick={() => setGuestPromptItem(null)} aria-label="Close"><X size={20} /></button>
+            <div className="eyebrow"><span className="eyebrow-line" /> NO ACCOUNT REQUIRED</div>
+            <h2 id="guest-checkout-title">Unlock <em>{guestPromptItem.title}</em></h2>
+            <p className="auth-subtitle">
+              Pay KES {guestPromptItem.priceKes.toLocaleString()} without creating an account. Enter your email for the IntaSend payment receipt.
+            </p>
+            <form onSubmit={submitGuestUnlock} className="auth-form">
+              <label>
+                Email for receipt
+                <input
+                  type="email"
+                  required
+                  placeholder="you@example.com"
+                  value={guestEmail}
+                  onChange={(event) => setGuestEmail(event.target.value)}
+                />
+              </label>
+              {error && <p className="form-error" role="alert">{error}</p>}
+              <button className="button button-coral auth-submit" type="submit" disabled={busyId === guestPromptItem.id}>
+                {busyId === guestPromptItem.id ? "Starting checkout…" : `Pay KES ${guestPromptItem.priceKes.toLocaleString()}`}
+              </button>
+            </form>
+            <p className="auth-terms">
+              <LockKeyhole size={12} /> Checkout is handled securely by IntaSend. Want to chat with people too? <Link href="/" style={{ textDecoration: "underline" }}>Join Mingleo</Link>.
+            </p>
+          </section>
+        </div>
+      )}
+
       {activeMedia && (
         <div className="creator-viewer" role="dialog" aria-modal="true" aria-label="View-once creator content">
           <div className="creator-viewer-panel">
@@ -160,7 +284,7 @@ export default function CreatorContentMarket({ creatorId }: { creatorId?: number
             ) : (
               <video src={activeMedia.url} controls autoPlay controlsList="nodownload" disablePictureInPicture />
             )}
-            <p>This one-time view has been used. Screenshots or recording may still be possible.</p>
+            <p>This view has been unlocked. Screenshots or recording may still be possible.</p>
           </div>
         </div>
       )}

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, Eye, EyeOff, LockKeyhole, Pencil, Trash2, Upload, X } from "lucide-react";
+import { Check, Eye, EyeOff, LockKeyhole, Pencil, Share2, Trash2, Upload, X } from "lucide-react";
 
 type StudioItem = {
   id: number;
+  creatorId: number;
   title: string;
   preview: string;
   priceKes: number;
@@ -27,6 +28,7 @@ export default function CreatorContentStudio({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
   const [activeMedia, setActiveMedia] = useState<{ id: number; url: string; type: string; title: string } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -189,6 +191,17 @@ export default function CreatorContentStudio({
     }
   }
 
+  async function copyPostLink(item: StudioItem) {
+    const shareUrl = `${window.location.origin}/creators/${item.creatorId}/posts/${item.id}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedId(item.id);
+      window.setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 2500);
+    } catch {
+      setNotice(`Share this link: ${shareUrl}`);
+    }
+  }
+
   if (loading) return <p className="loading-note">Loading creator studio…</p>;
 
   return (
@@ -335,6 +348,13 @@ export default function CreatorContentStudio({
                           {unlocks} unlock{unlocks === 1 ? "" : "s"}
                         </p>
                         <div className="studio-card-actions">
+                          <button
+                            type="button"
+                            className="profile-chip-btn"
+                            onClick={() => void copyPostLink(item)}
+                          >
+                            {copiedId === item.id ? <><Check size={13} /> Link copied</> : <><Share2 size={13} /> Copy share link</>}
+                          </button>
                           <button
                             type="button"
                             className="profile-chip-btn"

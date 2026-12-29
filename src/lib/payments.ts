@@ -44,7 +44,10 @@ export async function activateVerifiedPayment(
      FROM payments WHERE reference = ?`,
     [reference],
   );
-  if (!payment || payment.provider !== "intasend") return false;
+  if (!payment) {
+    return activateGuestPayment(reference, callback);
+  }
+  if (payment.provider !== "intasend") return false;
   if (payment.status === "success") return true;
 
   const invoiceId = callback?.invoiceId ?? payment.invoice_id;
@@ -121,6 +124,58 @@ export async function activateVerifiedPayment(
         }
       }
     }
+  });
+  return true;
+}
+
+async function activateGuestPayment(
+  reference: string,
+  callback?: { invoiceId?: string; checkoutId?: string; signature?: string },
+) {
+  const gp = await db.queryOne<{
+    guest_token: string;
+    content_id: number;
+    amount: number;
+    currency: string;
+    invoice_id: string | null;
+    status: string;
+  }>(
+    `SELECT guest_token, content_id, amount, currency, invoice_id, status
+     FROM guest_payments WHERE reference = ?`,
+    [reference],
+  );
+  if (!gp) return false;
+  if (gp.status === "success") return true;
+
+  const invoiceId = callback?.invoiceId ?? gp.invoice_id;
+  if (!invoiceId || (gp.invoice_id && gp.invoice_id !== invoiceId)) return false;
+  const statusPayload: Record<string, unknown> = { invoice_id: invoiceId };
+  if (callback?.checkoutId && callback.signature) {
+    statusPayload.checkout_id = callback.checkoutId;
+    statusPayload.signature = callback.signature;
+  }
+  const result = await intasendRequest<IntaSendInvoice>(
+    "/api/v1/payment/status/",
+    statusPayload,
+  );
+  const invoice = invoiceFrom(result);
+  if (
+    invoice.invoice_id !== invoiceId ||
+    invoice.api_ref !== reference ||
+    invoice.state?.toUpperCase() !== "COMPLETE" ||
+    Number(invoice.value) !== gp.amount ||
+    invoice.currency !== gp.currency
+  ) {
+    return false;
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.execute("UPDATE guest_payments SET status = 'success' WHERE reference = ?", [reference]);
+    await tx.execute(
+      `INSERT INTO guest_content_unlocks (content_id, guest_token, payment_reference)
+       VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+      [gp.content_id, gp.guest_token, reference],
+    );
   });
   return true;
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { getGuestToken } from "@/lib/guest";
 import { decryptPrivateMedia } from "@/lib/intasend";
 import { readPrivateMedia } from "@/lib/private-media";
 import db from "@/lib/db";
@@ -35,8 +36,9 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const user = await getCurrentUser();
-  if (!user || !user.age_confirmed) {
-    return NextResponse.json({ error: "Sign in with an adult account to view content." }, { status: 401 });
+  const guestToken = user ? null : await getGuestToken();
+  if (!user && !guestToken) {
+    return NextResponse.json({ error: "Unlock this content before viewing." }, { status: 401 });
   }
   const { id } = await params;
   const contentId = Number(id);
@@ -45,40 +47,59 @@ export async function GET(
   }
 
   // Allow the creator who owns this post to preview it safely without consuming an unlock.
-  const owned = await db.queryOne<{ storageKey: string; mediaType: string }>(
-    `SELECT storage_key AS "storageKey", media_type AS "mediaType"
-     FROM creator_content
-     WHERE id = ? AND creator_id = ?`,
-    [contentId, user.id],
-  );
+  if (user) {
+    const owned = await db.queryOne<{ storageKey: string; mediaType: string }>(
+      `SELECT storage_key AS "storageKey", media_type AS "mediaType"
+       FROM creator_content
+       WHERE id = ? AND creator_id = ?`,
+      [contentId, user.id],
+    );
 
-  if (owned) {
-    if (!supportedTypes.has(owned.mediaType)) {
-      return NextResponse.json({ error: "This media type is not supported." }, { status: 415 });
-    }
-    try {
-      const media = decryptPrivateMedia(await readPrivateMedia(owned.storageKey));
-      return mediaResponse(media, owned.mediaType);
-    } catch (error) {
-      console.error("Owner creator media preview could not be read.", error);
-      return NextResponse.json({ error: "Your post preview could not be loaded." }, { status: 503 });
+    if (owned) {
+      if (!supportedTypes.has(owned.mediaType)) {
+        return NextResponse.json({ error: "This media type is not supported." }, { status: 415 });
+      }
+      try {
+        const media = decryptPrivateMedia(await readPrivateMedia(owned.storageKey));
+        return mediaResponse(media, owned.mediaType);
+      } catch (error) {
+        console.error("Owner creator media preview could not be read.", error);
+        return NextResponse.json({ error: "Your post preview could not be loaded." }, { status: 503 });
+      }
     }
   }
 
-  const unlock = await db.queryOne<{
-    unlockId: number;
-    viewedAt: string | Date | null;
-    storageKey: string;
-    mediaType: string;
-    isViewOnce: number;
-  }>(
-    `SELECT x.id AS "unlockId", x.viewed_at AS "viewedAt", c.storage_key AS "storageKey",
-            c.media_type AS "mediaType", c.is_view_once AS "isViewOnce"
-     FROM content_unlocks x
-     JOIN creator_content c ON c.id = x.content_id
-     WHERE x.content_id = ? AND x.viewer_id = ? AND c.published = 1`,
-    [contentId, user.id],
-  );
+  const unlock = user
+    ? await db.queryOne<{
+        unlockId: number;
+        viewedAt: string | Date | null;
+        storageKey: string;
+        mediaType: string;
+        isViewOnce: number;
+        isGuest: boolean;
+      }>(
+        `SELECT x.id AS "unlockId", x.viewed_at AS "viewedAt", c.storage_key AS "storageKey",
+                c.media_type AS "mediaType", c.is_view_once AS "isViewOnce", 0 AS "isGuest"
+         FROM content_unlocks x
+         JOIN creator_content c ON c.id = x.content_id
+         WHERE x.content_id = ? AND x.viewer_id = ? AND c.published = 1`,
+        [contentId, user.id],
+      )
+    : await db.queryOne<{
+        unlockId: number;
+        viewedAt: string | Date | null;
+        storageKey: string;
+        mediaType: string;
+        isViewOnce: number;
+        isGuest: boolean;
+      }>(
+        `SELECT gx.id AS "unlockId", gx.viewed_at AS "viewedAt", c.storage_key AS "storageKey",
+                c.media_type AS "mediaType", c.is_view_once AS "isViewOnce", 1 AS "isGuest"
+         FROM guest_content_unlocks gx
+         JOIN creator_content c ON c.id = gx.content_id
+         WHERE gx.content_id = ? AND gx.guest_token = ? AND c.published = 1`,
+        [contentId, guestToken],
+      );
 
   if (!unlock) return NextResponse.json({ error: "Unlock this content before viewing." }, { status: 403 });
   if (unlock.isViewOnce && unlock.viewedAt) {
@@ -97,8 +118,9 @@ export async function GET(
   }
 
   if (unlock.isViewOnce) {
+    const table = unlock.isGuest ? "guest_content_unlocks" : "content_unlocks";
     const markViewed = await db.execute(
-      "UPDATE content_unlocks SET viewed_at = CURRENT_TIMESTAMP WHERE id = ? AND viewed_at IS NULL",
+      `UPDATE ${table} SET viewed_at = CURRENT_TIMESTAMP WHERE id = ? AND viewed_at IS NULL`,
       [unlock.unlockId],
     );
     if (markViewed.changes !== 1) {

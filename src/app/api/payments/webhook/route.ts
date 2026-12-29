@@ -116,7 +116,22 @@ export async function POST(request: Request) {
         )
       : undefined;
   if (!payment || !invoiceId) {
-    return NextResponse.json({ error: "Webhook does not match an IntaSend payment." }, { status: 400 });
+    const guestPayment = invoiceId
+      ? await db.queryOne<{ reference: string }>(
+          "SELECT reference FROM guest_payments WHERE invoice_id = ?",
+          [invoiceId],
+        )
+      : reference
+        ? await db.queryOne<{ reference: string }>(
+            "SELECT reference FROM guest_payments WHERE reference = ?",
+            [reference],
+          )
+        : undefined;
+    if (!guestPayment || !invoiceId) {
+      return NextResponse.json({ error: "Webhook does not match an IntaSend payment." }, { status: 400 });
+    }
+    await activateVerifiedPayment(guestPayment.reference, { invoiceId });
+    return NextResponse.json({ received: true });
   }
 
   await activateVerifiedPayment(payment.reference, { invoiceId });

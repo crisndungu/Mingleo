@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Flag, Send, X } from "lucide-react";
+import { ArrowUpRight, Bot, Flag, RotateCcw, Send, X } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import CheckoutButton from "@/components/CheckoutButton";
 
@@ -16,6 +16,7 @@ type Person = {
   kind?: "companion" | "escort";
 };
 type Message = { id: number; senderId: number; body: string; createdAt: string };
+type BotMessage = { id: number; senderRole: "user" | "bot"; body: string; createdAt: string };
 type MessageResponse = {
   messages?: Message[];
   error?: string;
@@ -24,6 +25,12 @@ type MessageResponse = {
   memberCompleted?: boolean;
   companionCompleted?: boolean;
 };
+
+type BotTarget = { id: "aria" | "marcus"; name: string; tagline: string; initials: string };
+const aiCompanions: BotTarget[] = [
+  { id: "aria", name: "Aria (AI · 18+)", tagline: "Automated 18+ companion · Flirty & friendly", initials: "AR" },
+  { id: "marcus", name: "Marcus (AI · 18+)", tagline: "Automated 18+ companion · Late-night chat", initials: "MA" },
+];
 
 const reportReasons = [
   "Harassment or abuse",
@@ -38,6 +45,8 @@ const reportReasons = [
 export default function InboxPage() {
   const [people, setPeople] = useState<Person[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
+  const [selectedBot, setSelectedBot] = useState<"aria" | "marcus" | null>(null);
+  const [botMessages, setBotMessages] = useState<BotMessage[]>([]);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [currentUserRole, setCurrentUserRole] = useState<"member" | "companion" | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -54,6 +63,7 @@ export default function InboxPage() {
   const [reportError, setReportError] = useState("");
   const [reportSuccess, setReportSuccess] = useState("");
   const [seeding, setSeeding] = useState(false);
+  const [botTyping, setBotTyping] = useState(false);
 
   useEffect(() => {
     const requestedId = Number(new URLSearchParams(window.location.search).get("person"));
@@ -68,6 +78,10 @@ export default function InboxPage() {
     ]).then(([contacts, session]) => {
       setCurrentUserId(session.user?.id ?? null);
       setCurrentUserRole(session.user?.role ?? null);
+      if (!session.user) {
+        setError("Sign in to access your inbox and chat.");
+        return;
+      }
       if (!contacts.response.ok) {
         setError(contacts.data.error ?? "Sign in to see your conversations.");
         return;
@@ -75,12 +89,18 @@ export default function InboxPage() {
       const availablePeople = contacts.data.people ?? [];
       setPeople(availablePeople);
       const requestedPerson = availablePeople.find((person) => person.id === requestedId);
-      setSelected(requestedPerson?.id ?? availablePeople[0]?.id ?? null);
+      if (requestedPerson) {
+        setSelected(requestedPerson.id);
+      } else if (availablePeople[0]) {
+        setSelected(availablePeople[0].id);
+      } else {
+        setSelectedBot("aria");
+      }
     }).catch(() => setError("We couldn’t reach Mingleo. Check your connection and try again."));
   }, []);
 
   useEffect(() => {
-    if (selected === null) return;
+    if (selected === null || selectedBot !== null) return;
     let cancelled = false;
     async function refreshMessages() {
       try {
@@ -111,11 +131,72 @@ export default function InboxPage() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [selected]);
+  }, [selected, selectedBot]);
+
+  useEffect(() => {
+    if (!selectedBot || !currentUserId) return;
+    let cancelled = false;
+    fetch(`/api/bot/chat?persona=${selectedBot}`)
+      .then(async (res) => {
+        const data = (await res.json()) as { messages?: BotMessage[]; error?: string };
+        if (cancelled) return;
+        if (res.ok) {
+          setBotMessages(data.messages ?? []);
+          setError("");
+        } else {
+          setError(data.error ?? "AI companion could not be loaded.");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setError("AI companion could not be reached.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedBot, currentUserId]);
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!message.trim() || selected === null) return;
+    if (!message.trim()) return;
+
+    if (selectedBot) {
+      const outgoing = message.trim();
+      setMessage("");
+      setBusy(true);
+      setBotTyping(true);
+      setError("");
+      // Optimistically show the user's message right away while the AI "types"
+      setBotMessages((prev) => [
+        ...prev,
+        { id: -Date.now(), senderRole: "user", body: outgoing, createdAt: new Date().toISOString() },
+      ]);
+      try {
+        const [response] = await Promise.all([
+          fetch("/api/bot/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ persona: selectedBot, message: outgoing }),
+          }),
+          new Promise((resolve) =>
+            window.setTimeout(resolve, Math.min(2800, Math.max(1200, 900 + outgoing.length * 18))),
+          ),
+        ]);
+        const data = (await response.json()) as { messages?: BotMessage[]; error?: string };
+        if (!response.ok) {
+          setError(data.error ?? "Your message could not be sent.");
+          return;
+        }
+        setBotMessages(data.messages ?? []);
+      } catch {
+        setError("We couldn’t reach Mingleo. Check your connection and try again.");
+      } finally {
+        setBotTyping(false);
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (selected === null) return;
     setBusy(true);
     setError("");
     try {
@@ -144,6 +225,19 @@ export default function InboxPage() {
       setCompanionCompleted(Boolean(latest.companionCompleted));
     } catch {
       setError("We couldn’t reach Mingleo. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetBotChat() {
+    if (!selectedBot) return;
+    setBusy(true);
+    try {
+      await fetch(`/api/bot/chat?persona=${selectedBot}`, { method: "DELETE" });
+      const res = await fetch(`/api/bot/chat?persona=${selectedBot}`);
+      const data = (await res.json()) as { messages?: BotMessage[] };
+      setBotMessages(data.messages ?? []);
     } finally {
       setBusy(false);
     }
@@ -226,6 +320,7 @@ export default function InboxPage() {
       if (contacts.ok) {
         const list = data.people ?? [];
         setPeople(list);
+        setSelectedBot(null);
         setSelected(list[0]?.id ?? null);
       }
     } catch {
@@ -236,9 +331,10 @@ export default function InboxPage() {
   }
 
   const person = people.find((item) => item.id === selected);
+  const activeBot = aiCompanions.find((b) => b.id === selectedBot);
   const needsMembership = error.includes("KES 299");
   const needsConversationPayment = error.includes("$5");
-  const needsSignIn = error.includes("Sign in");
+  const needsSignIn = error.includes("Sign in") || !currentUserId;
   const currentUserCompleted = currentUserRole === "member" ? memberCompleted : companionCompleted;
   const otherUserCompleted = currentUserRole === "member" ? companionCompleted : memberCompleted;
 
@@ -248,14 +344,18 @@ export default function InboxPage() {
       <section className="product-content">
         <div className="product-kicker">A NOTE, A HELLO, A GOOD CHAT</div>
         <h1>Your <em>inbox.</em></h1>
-        <p className="product-lede">Conversations are between adults. Be kind, and keep personal and payment details private.</p>
+        <p className="product-lede">Sign in to chat with real companions, unlocked escorts, or our 18+ AI companions whenever no one else is around.</p>
         {completionNotice && <div className="payment-alert">{completionNotice}</div>}
         {reportSuccess && <div className="payment-alert">{reportSuccess}</div>}
         <div className="chat-layout">
           <aside className="chat-list">
             <h2>People</h2>
             {people.map((item) => (
-              <button className={`chat-contact ${item.id === selected ? "active" : ""}`} key={item.id} onClick={() => setSelected(item.id)}>
+              <button
+                className={`chat-contact ${selectedBot === null && item.id === selected ? "active" : ""}`}
+                key={item.id}
+                onClick={() => { setSelectedBot(null); setSelected(item.id); }}
+              >
                 <span className="chat-contact-avatar portrait-sage">{item.initials}</span>
                 <span>
                   <span className="chat-contact-name">{item.name}</span>
@@ -265,9 +365,72 @@ export default function InboxPage() {
                 </span>
               </button>
             ))}
+            {currentUserId && (
+              <>
+                <div className="chat-list-divider">AI Companions · 18+</div>
+                {aiCompanions.map((bot) => (
+                  <button
+                    className={`chat-contact ${selectedBot === bot.id ? "active" : ""}`}
+                    key={bot.id}
+                    onClick={() => { setSelected(null); setSelectedBot(bot.id); }}
+                  >
+                    <span className="chat-contact-avatar portrait-rose"><Bot size={16} /></span>
+                    <span>
+                      <span className="chat-contact-name">{bot.name}</span>
+                      <span className="chat-contact-preview">{bot.tagline}</span>
+                    </span>
+                  </button>
+                ))}
+              </>
+            )}
           </aside>
           <section className="chat-room">
-            {person ? (
+            {needsSignIn ? (
+              <div className="chat-messages">
+                <div className="chat-empty">
+                  Sign in with a registered adult account to chat.<br />
+                  <Link className="text-link" href="/">Sign in or create an account <ArrowUpRight size={14} /></Link>
+                </div>
+              </div>
+            ) : activeBot ? (
+              <>
+                <header className="chat-room-header">
+                  <span className="chat-contact-avatar portrait-rose"><Bot size={16} /></span>
+                  <div>
+                    <h2>{activeBot.name}</h2>
+                    <span>{activeBot.tagline}</span>
+                  </div>
+                  <div className="chat-header-actions">
+                    <button type="button" className="profile-chip-btn" disabled={busy} onClick={() => void resetBotChat()}>
+                      <RotateCcw size={12} /> Reset chat
+                    </button>
+                  </div>
+                </header>
+                <div className="chat-messages" aria-live="polite">
+                  {botMessages.map((item) => (
+                    <div className={`chat-bubble ${item.senderRole === "user" ? "mine" : ""}`} key={item.id}>
+                      {item.body}
+                    </div>
+                  ))}
+                  {botTyping && (
+                    <div className="chat-bubble chat-bubble-typing">
+                      {activeBot.name.replace(" (AI · 18+)", "")} is typing…
+                    </div>
+                  )}
+                </div>
+                {error && <p className="form-error" style={{ padding: "0 12px" }} role="alert">{error}</p>}
+                <form className="chat-compose" onSubmit={sendMessage}>
+                  <input
+                    aria-label="Write a message"
+                    maxLength={1000}
+                    placeholder={`Message ${activeBot.name}…`}
+                    value={message}
+                    onChange={(event) => setMessage(event.target.value)}
+                  />
+                  <button aria-label="Send message" disabled={busy}><Send size={16} /></button>
+                </form>
+              </>
+            ) : person ? (
               <>
                 <header className="chat-room-header">
                   <span className="chat-contact-avatar portrait-sage">{person.initials}</span>
@@ -290,8 +453,6 @@ export default function InboxPage() {
                   <div className="chat-messages"><div className="chat-empty">{error}<br /><CheckoutButton /></div></div>
                 ) : needsConversationPayment ? (
                   <div className="chat-messages"><div className="chat-empty">{error}<br /><CheckoutButton personId={person.id} label="Pay $5 to start conversation" /></div></div>
-                ) : needsSignIn ? (
-                  <div className="chat-messages"><div className="chat-empty">{error}<br /><Link className="text-link" href="/">Sign in or create an account <ArrowUpRight size={14} /></Link></div></div>
                 ) : (
                   <>
                     <div className="chat-messages" aria-live="polite">
@@ -319,9 +480,8 @@ export default function InboxPage() {
               </>
             ) : (
               <div className="chat-messages">
-                <div className="chat-empty">{error || "No conversations yet."}<br />
+                <div className="chat-empty">{error || "No human conversations yet — pick an AI companion on the left or load sample chats."}<br />
                   {needsMembership && <CheckoutButton />}
-                  {needsSignIn && <Link className="text-link" href="/">Sign in or create an account <ArrowUpRight size={14} /></Link>}
                   {!error && (
                     <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10, marginTop: 12 }}>
                       <Link className="text-link" href="/discover">Meet the community <ArrowUpRight size={14} /></Link>
@@ -340,7 +500,7 @@ export default function InboxPage() {
             )}
           </section>
         </div>
-        <p id="community-guidelines" className="chat-warning">Never share passwords or payment details in chat. Creators cannot share phone numbers unless also registered as an escort. Use the Report button to send screenshot proof to our moderation team.</p>
+        <p id="community-guidelines" className="chat-warning">Never share passwords or payment details in chat. Creators cannot share phone numbers unless also registered as an escort. AI companions are clearly labeled automated bots for 18+ adults.</p>
       </section>
 
       {reportOpen && person && (

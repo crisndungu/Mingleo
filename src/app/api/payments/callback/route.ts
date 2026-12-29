@@ -34,7 +34,38 @@ export async function GET(request: Request) {
         )
       : undefined;
   if (!payment || payment.reference.length > 100) {
-    return NextResponse.redirect(new URL("/?payment=failed", url.origin));
+    const guestPayment = reference
+      ? await db.queryOne<{ reference: string; content_id: number }>(
+          "SELECT reference, content_id FROM guest_payments WHERE reference = ?",
+          [reference],
+        )
+      : invoiceId
+        ? await db.queryOne<{ reference: string; content_id: number }>(
+            "SELECT reference, content_id FROM guest_payments WHERE invoice_id = ?",
+            [invoiceId],
+          )
+        : undefined;
+    if (!guestPayment || guestPayment.reference.length > 100) {
+      return NextResponse.redirect(new URL("/?payment=failed", url.origin));
+    }
+    const guestVerified = await activateVerifiedPayment(guestPayment.reference, {
+      invoiceId,
+      checkoutId,
+      signature,
+    });
+    if (guestVerified) {
+      const content = await db.queryOne<{ creator_id: number }>(
+        "SELECT creator_id FROM creator_content WHERE id = ?",
+        [guestPayment.content_id],
+      );
+      if (content) {
+        return NextResponse.redirect(
+          new URL(`/creators/${content.creator_id}/posts/${guestPayment.content_id}?unlocked=1`, url.origin),
+        );
+      }
+      return NextResponse.redirect(new URL("/creators?unlocked=1", url.origin));
+    }
+    return NextResponse.redirect(new URL("/creators?payment=failed", url.origin));
   }
 
   const verified = await activateVerifiedPayment(payment.reference, { invoiceId, checkoutId, signature });

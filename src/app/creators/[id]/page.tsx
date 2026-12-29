@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
+import { ArrowLeft, Sparkles } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import CreatorContentMarket from "@/components/CreatorContentMarket";
 import VerifiedBadge from "@/components/VerifiedBadge";
-import { getCurrentUser } from "@/lib/auth";
 import { getDiscoverableCreatorById, getInitials } from "@/lib/creators";
 
 export const runtime = "nodejs";
@@ -52,9 +51,7 @@ export default async function CreatorDetailPage({
   if (!result) {
     notFound();
   }
-  const { creator, posts } = result;
-  const user = await getCurrentUser();
-  const canUnlock = Boolean(user && user.age_confirmed && user.country === "KE");
+  const { creator } = result;
 
   return (
     <main className="product-page">
@@ -91,36 +88,7 @@ export default async function CreatorDetailPage({
           <h2>Published posts</h2>
         </div>
 
-        {canUnlock ? (
-          <CreatorContentMarket creatorId={creator.id} />
-        ) : (
-          <>
-            <div className="creator-market-grid">
-              {posts.map((post) => (
-                <article className="creator-market-card" key={post.id}>
-                  <div className="creator-market-art">
-                    <Sparkles size={25} />
-                    <span className="creator-media-tag">{post.mediaKind === "video" ? "VIDEO" : post.mediaKind === "image" ? "PHOTO" : "MEDIA"}</span>
-                  </div>
-                  <div className="creator-market-copy">
-                    <p className="product-kicker">{post.isViewOnce ? "VIEW ONCE" : "PAID POST"}</p>
-                    <h2>{post.title}</h2>
-                    {post.preview && <p>{post.preview}</p>}
-                    <div className="creator-market-actions">
-                      <span>KES {post.priceKes.toLocaleString()}</span>
-                      <Link href="/" className="button button-dark button-small">
-                        Sign in to unlock <ArrowRight size={13} />
-                      </Link>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-            <p className="profile-note">
-              <span>✳</span> Private content is encrypted and unlocked for one view after sign-in and adult confirmation in Kenya.
-            </p>
-          </>
-        )}
+        <CreatorContentMarket creatorId={creator.id} />
       </section>
     </main>
   );

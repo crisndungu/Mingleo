@@ -4,7 +4,6 @@ import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import CreatorContentMarket from "@/components/CreatorContentMarket";
 import VerifiedBadge from "@/components/VerifiedBadge";
-import { getCurrentUser } from "@/lib/auth";
 import { getDiscoverableCreators, getInitials } from "@/lib/creators";
 
 export const runtime = "nodejs";
@@ -28,10 +27,8 @@ export default async function CreatorsPage({
 }: {
   searchParams: Promise<{ unlocked?: string }>;
 }) {
-  const user = await getCurrentUser();
   const { unlocked } = await searchParams;
   const creators = await getDiscoverableCreators();
-  const canUnlock = Boolean(user && user.age_confirmed && user.country === "KE");
 
   return (
     <main className="product-page">
@@ -93,20 +90,9 @@ export default async function CreatorsPage({
         )}
 
         <div className="section-subhead section-subhead-spaced">
-          <h2>Latest view-once drops</h2>
+          <h2>Latest creator drops</h2>
         </div>
-        {!user ? (
-          <div className="empty-state">
-            Sign in and confirm you are an adult to unlock and view private creator content.{" "}
-            <Link href="/" className="text-link">Join or sign in <ArrowRight size={14} /></Link>
-          </div>
-        ) : !user.age_confirmed ? (
-          <div className="empty-state">Adult confirmation is required to unlock creator content.</div>
-        ) : !canUnlock ? (
-          <div className="empty-state">Creator content unlocks are currently available in Kenya.</div>
-        ) : (
-          <CreatorContentMarket />
-        )}
+        <CreatorContentMarket />
       </section>
     </main>
   );
