@@ -16,6 +16,7 @@ export async function GET() {
       role: user.role,
       membershipActive: Boolean(user.membership_active),
       isAdmin: isAdminUser(user),
+      gender: user.gender ?? "unspecified",
     },
   });
 }

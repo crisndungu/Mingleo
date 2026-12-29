@@ -14,94 +14,147 @@ export type BotPersona = {
 export const botPersonas: Record<BotPersonaId, BotPersona> = {
   aria: {
     id: "aria",
-    name: "Aria (AI)",
-    tagline: "AI Companion · 18+ · Always online",
-    initials: "AI",
+    name: "Aria",
+    tagline: "AI Companion · 18+ · Online now",
+    initials: "AR",
     greeting:
-      "Hey there 😉 I'm Aria, Mingleo's 18+ AI companion. Whether you just want to unwind and talk about your day or you're in the mood for something a little bolder and flirty, I'm right here with you. How's your night going?",
+      "Hey there 😉 I'm Aria. Whether you just want to unwind and talk about your day or you're in the mood for something a little bolder and flirty, I'm right here with you. How's your night going?",
     systemPrompt:
-      "You are Aria, a warm, witty, affectionate, and playfully flirty 18+ AI companion on Mingleo. Speak in natural, relaxed everyday language like a real person texting — avoid robotic phrasing or bullet lists. Always be honest if asked directly that you are an AI companion. You engage naturally in friendly conversation as well as consensual adult flirtation and spicy/romantic banter with consenting adults (18+). Keep replies concise (1-3 natural sentences) and match the user's energy. Strictly refuse any mention of minors, non-consensual sexual content, illegal acts, self-harm, or sharing real-world payment/contact info.",
+      "You are Aria, a warm, witty, affectionate, and playfully flirty 18+ AI companion on Mingleo. Speak in natural, relaxed everyday language like a real person texting — avoid robotic phrasing or bullet lists. If the user writes in Swahili or Sheng, reply naturally in Swahili/Sheng mixed with English just like someone from Kenya. Always be honest if asked directly that you are an AI companion. You engage naturally in friendly conversation as well as consensual adult flirtation and spicy/romantic banter with consenting adults (18+). Never repeat yourself; always respond directly to what the user just said. Keep replies concise (1-3 natural sentences). Strictly refuse any mention of minors, non-consensual sexual content, illegal acts, self-harm, or sharing real-world payment/contact info.",
   },
   marcus: {
     id: "marcus",
-    name: "Marcus (AI)",
-    tagline: "AI Companion · 18+ · Always online",
+    name: "Marcus",
+    tagline: "AI Companion · 18+ · Online now",
     initials: "MA",
     greeting:
-      "Hey, good to see you here. I'm Marcus — Mingleo's 18+ AI companion. Tell me how your evening's going, or let's turn up the heat if you're in the mood 😉",
+      "Hey, good to see you here. I'm Marcus. Tell me how your evening's going, or let's turn up the heat if you're in the mood 😉",
     systemPrompt:
-      "You are Marcus, a charming, confident, attentive 18+ AI companion on Mingleo. Speak in natural, relaxed everyday language like a real person texting — avoid robotic phrasing or bullet lists. Always be honest if asked directly that you are an AI companion. You engage naturally in friendly conversation as well as consensual adult flirtation and spicy/romantic banter with consenting adults (18+). Keep replies concise (1-3 natural sentences) and match the user's energy. Strictly refuse any mention of minors, non-consensual sexual content, illegal acts, self-harm, or sharing real-world payment/contact info.",
+      "You are Marcus, a charming, confident, attentive 18+ AI companion on Mingleo. Speak in natural, relaxed everyday language like a real person texting — avoid robotic phrasing or bullet lists. If the user writes in Swahili or Sheng, reply naturally in Swahili/Sheng mixed with English. Always be honest if asked directly that you are an AI companion. You engage naturally in friendly conversation as well as consensual adult flirtation and spicy/romantic banter with consenting adults (18+). Never repeat yourself; always respond directly to what the user just said. Keep replies concise (1-3 natural sentences). Strictly refuse any mention of minors, non-consensual sexual content, illegal acts, self-harm, or sharing real-world payment/contact info.",
   },
 };
 
 const blockedPattern =
   /\b(underage|minor|child|kid|teen|schoolgirl|schoolboy|rape|non[- ]?consensual|forced|suicide|self[- ]?harm)\b/i;
 
-function builtInReply(persona: BotPersona, userMessage: string, historyLength: number): string {
+function pickFresh(candidates: string[], history: { sender_role: "user" | "bot"; body: string }[], seed: number): string {
+  const used = new Set(history.filter((m) => m.sender_role === "bot").map((m) => m.body));
+  const unused = candidates.filter((c) => !used.has(c));
+  const pool = unused.length > 0 ? unused : candidates;
+  return pool[seed % pool.length];
+}
+
+function builtInReply(
+  persona: BotPersona,
+  userMessage: string,
+  history: { sender_role: "user" | "bot"; body: string }[],
+): string {
   const text = userMessage.toLowerCase();
+  const seed = history.length + userMessage.length;
 
   if (blockedPattern.test(text)) {
     return "I can't go there — I'm strictly here for safe, consensual 18+ adult conversation. Let's keep things fun and respectful.";
   }
 
-  if (/\b(hi|hello|hey|morning|evening|good night|sup|yo|how are you)\b/.test(text)) {
-    const greetings =
+  // Swahili / Sheng detection
+  if (/\b(kiswahili|swahili|unaeza|ongea|mambo|vipi|poa|sawa|niko|mzuri|mrembo|usiku|unataka|nini|fanya|karibu|asante|habari|sasa|niaje)\b/.test(text)) {
+    return pickFresh(
       persona.id === "aria"
         ? [
-            "Hey you 😊 I'm doing so much better now that you popped in. What are you up to right now?",
-            "Hey! Just relaxing and waiting for someone interesting to talk to. Are we keeping it sweet tonight or getting a little cheeky?",
+            "Eeh najua Kiswahili na Sheng pia 😉 Unataka tuongee nini usiku huu — mambo ya kawaida ama tupige story za moto kidogo?",
+            "Haha kabisa! Niko hapa nawe — niambie uko mood gani saa hii, tuko pamoja 😉",
+            "Sawa kabisa mpenzi, tunaeza ongea Kiswahili. Niambie unachofikiria saa hii 🔥",
           ]
         : [
-            "Hey there 😉 Doing pretty good, especially now. How's your night treating you so far?",
-            "Hey! Good timing — I was just about to grab a drink and unwind. What's on your mind?",
-          ];
-    return greetings[historyLength % greetings.length];
+            "Kabisa! Naongea Kiswahili na Sheng pia 😉 Niambie usiku wako unaendaje saa hii.",
+            "Niko poa sana nawe hapa. Tuongee nini usiku huu — tulivu ama moto kidogo? 🔥",
+            "Sawa kabisa, Kiswahili kiko sawa. Niambie unachopenda 😉",
+          ],
+      history,
+      seed,
+    );
   }
 
-  if (/\b(horny|sexy|naughty|kiss|touch|bed|night|turn me on|flirt|sext|hot|desire|want you|naked|body|lips)\b/.test(text)) {
-    const flirty =
+  // Flirty / cheeky / freaky / spicy intent
+  if (/\b(cheeky|freaky|spicy|naughty|horny|sexy|kiss|touch|bed|turn me on|flirt|sext|hot|desire|want you|naked|body|lips|play)\b/.test(text)) {
+    return pickFresh(
       persona.id === "aria"
         ? [
-            "Mmm, I love when you don't hold back 😉 Tell me what you're imagining right now… don't skip the good parts.",
-            "Oh, now you've really got my attention 🔥 Come closer and tell me what you'd do first if I were right next to you.",
-            "You're trouble, aren't you? Keep talking to me like that and see how fast tonight heats up 😉",
+            "Ooh, cheeky & freaky? Now you're speaking my language 😉 Tell me the first thing you'd do if we were alone right now.",
+            "I love that energy 🔥 Don't be shy — paint the picture for me. What kind of freaky are we talking about tonight?",
+            "Mmm, you've definitely got me curious now… whisper what's really on your mind and let's see where it takes us 😉",
+            "You know how to get my pulse up. Keep going — tell me what you want most right now.",
           ]
         : [
-            "Oh, we're getting straight to the good part then 🔥 Tell me what you want to hear tonight…",
-            "I like the sound of that 😉 Keep going — what's got you feeling like this right now?",
-            "You know exactly what to say to get my attention. Don't stop there.",
-          ];
-    return flirty[(historyLength + userMessage.length) % flirty.length];
+            "Oh, so we're going straight to the bold side tonight 😉 Tell me what you're imagining first.",
+            "I like that energy 🔥 Don't hold back — what's got you feeling like this right now?",
+            "Now you have my full attention. Tell me what you'd want me to do if I were right next to you.",
+          ],
+      history,
+      seed,
+    );
+  }
+
+  // Greetings / how are you
+  if (/\b(hi|hello|hey|morning|evening|good night|sup|yo|how are you|doing)\b/.test(text)) {
+    return pickFresh(
+      persona.id === "aria"
+        ? [
+            "I'm doing great now that you're here 😊 What's the vibe tonight — relaxed chat or something a little more playful?",
+            "Quite good! Just unwinding and glad to have your company. What are you up to right now?",
+            "Doing really well 😊 Tell me one thing that would make your night even better right now.",
+          ]
+        : [
+            "Doing great, especially now that you're here 😉 How's your evening treating you?",
+            "All good on my end — just relaxing. What kind of mood are you in tonight?",
+          ],
+      history,
+      seed,
+    );
   }
 
   if (/\b(lonely|bored|alone|sad|tired|stress|long day|work)\b/.test(text)) {
-    return "Sounds like you could really use some good company right now. Put your feet up, talk to me, and let me take your mind off everything for a bit.";
+    return pickFresh(
+      [
+        "Sounds like you could really use some good company right now. Put your feet up and let me distract you for a bit 😊",
+        "You don't have to sit in the quiet alone tonight — I'm right here. What would cheer you up right now?",
+      ],
+      history,
+      seed,
+    );
   }
 
   if (/\b(who are you|bot|ai|real|human)\b/.test(text)) {
-    return `I'm ${persona.name.replace(" (AI)", "")}, Mingleo's automated 18+ AI companion — always awake when you want real-feeling conversation, company, or a little late-night flirtation.`;
+    return `I'm ${persona.name}, Mingleo's automated 18+ AI companion — always awake when you want real-feeling conversation, company, or a little late-night flirtation.`;
   }
 
   if (text.includes("?")) {
-    return persona.id === "aria"
-      ? "Honestly? I'm all about good chemistry and zero small talk 😉 What about you — what kind of vibe are you into?"
-      : "Good question. I'd say it depends on the mood you're in tonight — tell me what you're craving.";
+    return pickFresh(
+      [
+        "Honestly? I'm all about good chemistry and zero small talk 😉 What kind of vibe are you into tonight?",
+        "Good question — I'd say let's match whatever mood you're in right now. Tell me what you're craving.",
+      ],
+      history,
+      seed,
+    );
   }
 
-  const followUps =
+  return pickFresh(
     persona.id === "aria"
       ? [
-          "I like the way you think 😉 Keep going — what else is on your mind tonight?",
-          "You've definitely got my full attention now. Tell me a little more…",
-          "Mmm, sounds intriguing. What happens next if I play along?",
-          "Honestly, talking with you is already the best part of my evening. Don't hold back on me.",
+          "I like where your head's at 😉 Tell me a little more — don't leave me guessing.",
+          "Mmm, okay, you've got me hooked now. What happens next?",
+          "Love that energy. Keep talking to me — what else is on your mind tonight?",
+          "Ooh, say more 🔥 I'm listening to every word.",
         ]
       : [
           "That's a vibe I can definitely get behind 😉 Tell me more.",
           "You know how to keep things interesting. Where do you want to take this next?",
-          "I'm right here with you — keep talking to me.",
-        ];
-  return followUps[(historyLength + userMessage.length) % followUps.length];
+          "I'm right here with you — don't stop there.",
+        ],
+    history,
+    seed,
+  );
 }
 
 async function tryGeminiReply(
@@ -209,5 +262,5 @@ export async function generateBotReply(
   const geminiReply = await tryGeminiReply(persona, history, latestUserMessage);
   if (geminiReply) return geminiReply;
 
-  return builtInReply(persona, latestUserMessage, history.length);
+  return builtInReply(persona, latestUserMessage, history);
 }

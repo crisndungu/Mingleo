@@ -31,6 +31,7 @@ export async function POST(request: Request) {
   const password = typeof body.password === "string" ? body.password : "";
   const country = typeof body.country === "string" ? body.country : "";
   const role = body.role === "companion" ? "companion" : "member";
+  const gender = body.gender === "male" || body.gender === "female" ? body.gender : "unspecified";
   const bio = typeof body.bio === "string" ? body.bio.trim().slice(0, 240) : "";
   const interests =
     typeof body.interests === "string" ? body.interests.trim().slice(0, 160) : "";
@@ -64,8 +65,8 @@ export async function POST(request: Request) {
   }
 
   const result = await db.execute(
-    "INSERT INTO users (email, password_hash, display_name, country, role, bio, interests, age_confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, 1) RETURNING id",
-    [email, hashPassword(password), displayName, country, role, bio, interests],
+    "INSERT INTO users (email, password_hash, display_name, country, role, bio, interests, age_confirmed, gender) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?) RETURNING id",
+    [email, hashPassword(password), displayName, country, role, bio, interests, gender],
   );
   if (role === "companion" && result.lastInsertRowid) {
     await db.execute("INSERT INTO creator_profiles (user_id) VALUES (?)", [result.lastInsertRowid]);

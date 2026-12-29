@@ -47,6 +47,10 @@ export async function PATCH(request: Request) {
   const displayName = typeof body.displayName === "string" ? body.displayName.trim() : user.display_name;
   const bio = typeof body.bio === "string" ? body.bio.trim() : user.bio;
   const interests = typeof body.interests === "string" ? body.interests.trim() : user.interests;
+  const gender =
+    body.gender === "male" || body.gender === "female" || body.gender === "unspecified"
+      ? body.gender
+      : (user.gender ?? "unspecified");
 
   if (displayName.length < 2 || displayName.length > 50) {
     return NextResponse.json({ error: "Display name must be between 2 and 50 characters." }, { status: 400 });
@@ -67,10 +71,11 @@ export async function PATCH(request: Request) {
     );
   }
 
-  await db.execute("UPDATE users SET display_name = ?, bio = ?, interests = ? WHERE id = ?", [
+  await db.execute("UPDATE users SET display_name = ?, bio = ?, interests = ?, gender = ? WHERE id = ?", [
     displayName,
     bio,
     interests,
+    gender,
     user.id,
   ]);
 
@@ -81,6 +86,7 @@ export async function PATCH(request: Request) {
       displayName,
       bio,
       interests,
+      gender,
     },
   });
 }

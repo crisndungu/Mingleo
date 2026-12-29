@@ -27,10 +27,10 @@ type MessageResponse = {
 };
 
 type BotTarget = { id: "aria" | "marcus"; name: string; tagline: string; initials: string };
-const aiCompanions: BotTarget[] = [
-  { id: "aria", name: "Aria (AI · 18+)", tagline: "Automated 18+ companion · Flirty & friendly", initials: "AR" },
-  { id: "marcus", name: "Marcus (AI · 18+)", tagline: "Automated 18+ companion · Late-night chat", initials: "MA" },
-];
+const botById: Record<"aria" | "marcus", BotTarget> = {
+  aria: { id: "aria", name: "Aria", tagline: "AI Companion · 18+ · Online now", initials: "AR" },
+  marcus: { id: "marcus", name: "Marcus", tagline: "AI Companion · 18+ · Online now", initials: "MA" },
+};
 
 const reportReasons = [
   "Harassment or abuse",
@@ -46,6 +46,7 @@ export default function InboxPage() {
   const [people, setPeople] = useState<Person[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [selectedBot, setSelectedBot] = useState<"aria" | "marcus" | null>(null);
+  const [assignedBotId, setAssignedBotId] = useState<"aria" | "marcus">("aria");
   const [botMessages, setBotMessages] = useState<BotMessage[]>([]);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [currentUserRole, setCurrentUserRole] = useState<"member" | "companion" | null>(null);
@@ -73,11 +74,15 @@ export default function InboxPage() {
         data: (await response.json()) as { people?: Person[]; error?: string },
       })),
       fetch("/api/auth/me").then(async (response) =>
-        (await response.json()) as { user: { id: number; role: "member" | "companion" } | null },
+        (await response.json()) as {
+          user: { id: number; role: "member" | "companion"; gender?: string } | null;
+        },
       ),
     ]).then(([contacts, session]) => {
       setCurrentUserId(session.user?.id ?? null);
       setCurrentUserRole(session.user?.role ?? null);
+      const matchedBot: "aria" | "marcus" = session.user?.gender === "female" ? "marcus" : "aria";
+      setAssignedBotId(matchedBot);
       if (!session.user) {
         setError("Sign in to access your inbox and chat.");
         return;
@@ -94,7 +99,7 @@ export default function InboxPage() {
       } else if (availablePeople[0]) {
         setSelected(availablePeople[0].id);
       } else {
-        setSelectedBot("aria");
+        setSelectedBot(matchedBot);
       }
     }).catch(() => setError("We couldn’t reach Mingleo. Check your connection and try again."));
   }, []);
@@ -331,7 +336,8 @@ export default function InboxPage() {
   }
 
   const person = people.find((item) => item.id === selected);
-  const activeBot = aiCompanions.find((b) => b.id === selectedBot);
+  const assignedBot = botById[assignedBotId];
+  const activeBot = selectedBot ? botById[selectedBot] : null;
   const needsMembership = error.includes("KES 299");
   const needsConversationPayment = error.includes("$5");
   const needsSignIn = error.includes("Sign in") || !currentUserId;
@@ -366,22 +372,16 @@ export default function InboxPage() {
               </button>
             ))}
             {currentUserId && (
-              <>
-                <div className="chat-list-divider">AI Companions · 18+</div>
-                {aiCompanions.map((bot) => (
-                  <button
-                    className={`chat-contact ${selectedBot === bot.id ? "active" : ""}`}
-                    key={bot.id}
-                    onClick={() => { setSelected(null); setSelectedBot(bot.id); }}
-                  >
-                    <span className="chat-contact-avatar portrait-rose"><Bot size={16} /></span>
-                    <span>
-                      <span className="chat-contact-name">{bot.name}</span>
-                      <span className="chat-contact-preview">{bot.tagline}</span>
-                    </span>
-                  </button>
-                ))}
-              </>
+              <button
+                className={`chat-contact ${selectedBot === assignedBot.id ? "active" : ""}`}
+                onClick={() => { setSelected(null); setSelectedBot(assignedBot.id); }}
+              >
+                <span className="chat-contact-avatar portrait-rose"><Bot size={16} /></span>
+                <span>
+                  <span className="chat-contact-name">{assignedBot.name}</span>
+                  <span className="chat-contact-preview">{assignedBot.tagline}</span>
+                </span>
+              </button>
             )}
           </aside>
           <section className="chat-room">
@@ -414,7 +414,7 @@ export default function InboxPage() {
                   ))}
                   {botTyping && (
                     <div className="chat-bubble chat-bubble-typing">
-                      {activeBot.name.replace(" (AI · 18+)", "")} is typing…
+                      {activeBot.name} is typing…
                     </div>
                   )}
                 </div>

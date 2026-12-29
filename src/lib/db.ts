@@ -18,6 +18,7 @@ export type User = {
   is_admin?: number;
   banned_at?: string | Date | null;
   banned_reason?: string | null;
+  gender?: string | null;
 };
 
 export interface DbExecutor {
@@ -106,6 +107,7 @@ async function ensurePgSchema(): Promise<void> {
           is_admin INTEGER NOT NULL DEFAULT 0,
           banned_at TIMESTAMPTZ,
           banned_reason TEXT,
+          gender TEXT NOT NULL DEFAULT 'unspecified',
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
 
@@ -333,6 +335,9 @@ async function ensurePgSchema(): Promise<void> {
         );
         CREATE INDEX IF NOT EXISTS bot_messages_user_persona ON bot_messages(user_id, persona, id);
       `);
+      await pool.query(`
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS gender TEXT NOT NULL DEFAULT 'unspecified';
+      `);
     })().catch((err) => {
       pgInitPromise = null;
       throw err;
@@ -392,6 +397,7 @@ function getSqlite(): Database.Database {
       is_admin INTEGER NOT NULL DEFAULT 0,
       banned_at TEXT,
       banned_reason TEXT,
+      gender TEXT NOT NULL DEFAULT 'unspecified',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS conversations (
@@ -607,6 +613,7 @@ function getSqlite(): Database.Database {
     ["is_admin", "INTEGER NOT NULL DEFAULT 0"],
     ["banned_at", "TEXT"],
     ["banned_reason", "TEXT"],
+    ["gender", "TEXT NOT NULL DEFAULT 'unspecified'"],
   ] as const) {
     if (!userColumns.some((column) => column.name === name)) {
       sqlite.exec(`ALTER TABLE users ADD COLUMN ${name} ${declaration}`);

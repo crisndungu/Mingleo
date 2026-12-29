@@ -80,7 +80,7 @@ export async function getCurrentUser(): Promise<User | null> {
               CASE WHEN role = 'companion' AND membership_active = 1
                 AND membership_expires_at > CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS membership_active,
               membership_expires_at, bio, interests, age_confirmed,
-              is_admin, banned_at, banned_reason
+              is_admin, banned_at, banned_reason, gender
        FROM users WHERE id = ? AND banned_at IS NULL`,
       [session.sub],
     )) ?? null

@@ -18,6 +18,8 @@ type CreatorItem = {
   isOwner?: number;
 };
 
+type CategoryFilter = "all" | "photos" | "videos" | "view_once" | "paid_posts";
+
 export default function CreatorContentMarket({
   creatorId,
   postId,
@@ -26,6 +28,7 @@ export default function CreatorContentMarket({
   postId?: number;
 }) {
   const [items, setItems] = useState<CreatorItem[]>([]);
+  const [category, setCategory] = useState<CategoryFilter>("all");
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -144,18 +147,6 @@ export default function CreatorContentMarket({
   async function copyShareLink(item: CreatorItem) {
     const shareUrl = `${window.location.origin}/creators/${item.creatorId}/posts/${item.id}`;
     try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `${item.title} by ${item.creatorName}`,
-          text: item.preview || `Unlock ${item.title} on Mingleo`,
-          url: shareUrl,
-        });
-        return;
-      }
-    } catch {
-      // Fallback to clipboard copy if user cancels native share or share fails
-    }
-    try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedId(item.id);
       window.setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 2500);
@@ -166,14 +157,78 @@ export default function CreatorContentMarket({
 
   if (loading) return <p className="loading-note">Loading creator content…</p>;
 
+  const photoCount = items.filter((item) => item.mediaType.startsWith("image/")).length;
+  const videoCount = items.filter((item) => item.mediaType.startsWith("video/")).length;
+  const viewOnceCount = items.filter((item) => item.isViewOnce !== 0).length;
+  const paidPostCount = items.filter((item) => item.isViewOnce === 0).length;
+
+  const filteredItems = items.filter((item) => {
+    if (category === "photos") return item.mediaType.startsWith("image/");
+    if (category === "videos") return item.mediaType.startsWith("video/");
+    if (category === "view_once") return item.isViewOnce !== 0;
+    if (category === "paid_posts") return item.isViewOnce === 0;
+    return true;
+  });
+
   return (
     <div className="creator-market">
       {error && <p className="form-error" role="alert">{error}</p>}
-      {items.length === 0 ? (
-        <div className="empty-state">No creator content is available yet. Check back soon.</div>
+      {!postId && items.length > 0 && (
+        <div className="creator-category-tabs" role="tablist" aria-label="Content categories">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={category === "all"}
+            className={`creator-cat-tab ${category === "all" ? "is-active" : ""}`}
+            onClick={() => setCategory("all")}
+          >
+            All ({items.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={category === "photos"}
+            className={`creator-cat-tab ${category === "photos" ? "is-active" : ""}`}
+            onClick={() => setCategory("photos")}
+          >
+            Photos ({photoCount})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={category === "videos"}
+            className={`creator-cat-tab ${category === "videos" ? "is-active" : ""}`}
+            onClick={() => setCategory("videos")}
+          >
+            Videos ({videoCount})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={category === "view_once"}
+            className={`creator-cat-tab ${category === "view_once" ? "is-active" : ""}`}
+            onClick={() => setCategory("view_once")}
+          >
+            View-once ({viewOnceCount})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={category === "paid_posts"}
+            className={`creator-cat-tab ${category === "paid_posts" ? "is-active" : ""}`}
+            onClick={() => setCategory("paid_posts")}
+          >
+            Paid posts ({paidPostCount})
+          </button>
+        </div>
+      )}
+      {filteredItems.length === 0 ? (
+        <div className="empty-state">
+          {items.length === 0 ? "No creator content is available yet. Check back soon." : "No posts in this category yet."}
+        </div>
       ) : (
         <div className={postId ? "creator-single-grid" : "creator-market-grid"}>
-          {items.map((item) => {
+          {filteredItems.map((item) => {
             const unlocked = item.unlockId !== null;
             const isViewOnce = item.isViewOnce !== 0;
             const viewed = isViewOnce && Boolean(item.viewedAt);
