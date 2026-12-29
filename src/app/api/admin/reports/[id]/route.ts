@@ -33,9 +33,10 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
-  const report = db
-    .prepare("SELECT id, reported_user_id AS reportedUserId, reason FROM reports WHERE id = ?")
-    .get(reportId) as { id: number; reportedUserId: number; reason: string } | undefined;
+  const report = await db.queryOne<{ id: number; reportedUserId: number; reason: string }>(
+    'SELECT id, reported_user_id AS "reportedUserId", reason FROM reports WHERE id = ?',
+    [reportId],
+  );
   if (!report) {
     return NextResponse.json({ error: "Report not found." }, { status: 404 });
   }
@@ -52,21 +53,21 @@ export async function PATCH(
     return NextResponse.json({ error: "You cannot ban your own admin account." }, { status: 400 });
   }
 
-  const tx = db.transaction(() => {
-    db.prepare(
+  await db.transaction(async (tx) => {
+    await tx.execute(
       `UPDATE reports
        SET status = ?, admin_note = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-    ).run(status, adminNote, admin.id, reportId);
+      [status, adminNote, admin.id, reportId],
+    );
 
     if (banUser) {
-      db.prepare("UPDATE users SET banned_at = CURRENT_TIMESTAMP, banned_reason = ? WHERE id = ?").run(
+      await tx.execute("UPDATE users SET banned_at = CURRENT_TIMESTAMP, banned_reason = ? WHERE id = ?", [
         adminNote || `Banned following report: ${report.reason}`,
         report.reportedUserId,
-      );
+      ]);
     }
   });
-  tx();
 
   return NextResponse.json({ updated: true, status, banned: banUser });
 }

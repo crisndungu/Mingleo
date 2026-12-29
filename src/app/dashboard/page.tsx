@@ -21,39 +21,65 @@ export default async function DashboardPage({
 }) {
   const user = await getCurrentUser();
   const { payment } = await searchParams;
-  const messageCount = user
-    ? (db
-        .prepare(
-          `SELECT COUNT(*) AS count FROM messages m
-           JOIN conversations c ON c.id = m.conversation_id
-           WHERE c.${user.role === "member" ? "member_id" : "companion_id"} = ?`,
-        )
-        .get(user.id) as { count: number }).count
-    : 0;
-  const earnings = user?.role === "companion"
-    ? (db
-        .prepare(
+  const messageCountRow = user
+    ? await db.queryOne<{ count: number | string }>(
+        `SELECT COUNT(*) AS count FROM messages m
+         JOIN conversations c ON c.id = m.conversation_id
+         WHERE c.${user.role === "member" ? "member_id" : "companion_id"} = ?`,
+        [user.id],
+      )
+    : undefined;
+  const messageCount = Number(messageCountRow?.count ?? 0);
+  const earningsRow =
+    user?.role === "companion"
+      ? await db.queryOne<{
+          pendingAmount: number | string;
+          paidAmount: number | string;
+          count: number | string;
+        }>(
           `SELECT
-             COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END), 0) AS pendingAmount,
-             COALESCE(SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END), 0) AS paidAmount,
+             COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END), 0) AS "pendingAmount",
+             COALESCE(SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END), 0) AS "paidAmount",
              COUNT(*) AS count
            FROM earnings WHERE companion_id = ?`,
+          [user.id],
         )
-        .get(user.id) as { pendingAmount: number; paidAmount: number; count: number })
+      : null;
+  const earnings = earningsRow
+    ? {
+        pendingAmount: Number(earningsRow.pendingAmount),
+        paidAmount: Number(earningsRow.paidAmount),
+        count: Number(earningsRow.count),
+      }
     : null;
   const creatorEnabled = user
-    ? Boolean(db.prepare(
-        "SELECT 1 FROM creator_profiles WHERE user_id = ? AND creator_enabled = 1",
-      ).get(user.id))
+    ? Boolean(
+        await db.queryOne(
+          "SELECT 1 FROM creator_profiles WHERE user_id = ? AND creator_enabled = 1",
+          [user.id],
+        ),
+      )
     : false;
-  const creatorEarnings = user
-    ? (db.prepare(
+  const creatorEarningsRow = user
+    ? await db.queryOne<{
+        pendingAmount: number | string;
+        paidAmount: number | string;
+        count: number | string;
+      }>(
         `SELECT
-           COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END), 0) AS pendingAmount,
-           COALESCE(SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END), 0) AS paidAmount,
+           COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END), 0) AS "pendingAmount",
+           COALESCE(SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END), 0) AS "paidAmount",
            COUNT(*) AS count
          FROM creator_earnings WHERE creator_id = ?`,
-      ).get(user.id) as { pendingAmount: number; paidAmount: number; count: number })
+        [user.id],
+      )
+    : null;
+  const creatorEarnings = creatorEarningsRow
+    ? {
+        pendingAmount: Number(creatorEarningsRow.pendingAmount),
+        paidAmount: Number(creatorEarningsRow.paidAmount),
+        count: Number(creatorEarningsRow.count),
+      }
     : null;
 
   return (

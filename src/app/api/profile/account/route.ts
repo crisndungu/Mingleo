@@ -8,9 +8,10 @@ export const runtime = "nodejs";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to view your profile." }, { status: 401 });
-  const row = db
-    .prepare("SELECT avatar_key AS avatarKey FROM users WHERE id = ?")
-    .get(user.id) as { avatarKey: string | null } | undefined;
+  const row = await db.queryOne<{ avatarKey: string | null }>(
+    'SELECT avatar_key AS "avatarKey" FROM users WHERE id = ?',
+    [user.id],
+  );
   return NextResponse.json({
     account: {
       id: user.id,
@@ -57,7 +58,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Interests must be 160 characters or fewer." }, { status: 400 });
   }
   const isRegisteredEscort = Boolean(
-    db.prepare("SELECT 1 FROM creator_profiles WHERE user_id = ? AND escort_enabled = 1").get(user.id),
+    await db.queryOne("SELECT 1 FROM creator_profiles WHERE user_id = ? AND escort_enabled = 1", [user.id]),
   );
   if (!isRegisteredEscort && (containsPhoneNumber(bio) || containsPhoneNumber(interests))) {
     return NextResponse.json(
@@ -66,12 +67,12 @@ export async function PATCH(request: Request) {
     );
   }
 
-  db.prepare("UPDATE users SET display_name = ?, bio = ?, interests = ? WHERE id = ?").run(
+  await db.execute("UPDATE users SET display_name = ?, bio = ?, interests = ? WHERE id = ?", [
     displayName,
     bio,
     interests,
     user.id,
-  );
+  ]);
 
   return NextResponse.json({
     saved: true,

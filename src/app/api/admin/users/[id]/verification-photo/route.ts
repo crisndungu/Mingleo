@@ -22,9 +22,10 @@ export async function GET(
     return NextResponse.json({ error: "Invalid user ID." }, { status: 400 });
   }
 
-  const row = db
-    .prepare("SELECT profile_photo_key AS photoKey FROM creator_profiles WHERE user_id = ?")
-    .get(targetId) as { photoKey: string | null } | undefined;
+  const row = await db.queryOne<{ photoKey: string | null }>(
+    'SELECT profile_photo_key AS "photoKey" FROM creator_profiles WHERE user_id = ?',
+    [targetId],
+  );
 
   if (!row?.photoKey) {
     return NextResponse.json({ error: "No verification portrait uploaded." }, { status: 404 });

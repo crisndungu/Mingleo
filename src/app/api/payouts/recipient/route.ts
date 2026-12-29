@@ -8,26 +8,33 @@ export const runtime = "nodejs";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to view payout setup." }, { status: 401 });
-  const creatorEnabled = Boolean(db.prepare(
-    `SELECT 1 FROM creator_profiles WHERE user_id = ? AND creator_enabled = 1
-     UNION SELECT 1 FROM creator_earnings WHERE creator_id = ? AND status = 'pending'`,
-  ).get(user.id, user.id));
+  const creatorEnabled = Boolean(
+    await db.queryOne(
+      `SELECT 1 FROM creator_profiles WHERE user_id = ? AND creator_enabled = 1
+       UNION SELECT 1 FROM creator_earnings WHERE creator_id = ? AND status = 'pending'`,
+      [user.id, user.id],
+    ),
+  );
   if ((user.role !== "companion" && !creatorEnabled) || user.country !== "KE") {
     return NextResponse.json({ error: "Payout setup is for eligible earners in Kenya." }, { status: 403 });
   }
-  const recipient = db
-    .prepare("SELECT method, currency, updated_at AS updatedAt FROM payout_recipients WHERE user_id = ?")
-    .get(user.id);
+  const recipient = await db.queryOne(
+    'SELECT method, currency, updated_at AS "updatedAt" FROM payout_recipients WHERE user_id = ?',
+    [user.id],
+  );
   return NextResponse.json({ recipient: recipient ?? null });
 }
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to set up payouts." }, { status: 401 });
-  const creatorEnabled = Boolean(db.prepare(
-    `SELECT 1 FROM creator_profiles WHERE user_id = ? AND creator_enabled = 1
-     UNION SELECT 1 FROM creator_earnings WHERE creator_id = ? AND status = 'pending'`,
-  ).get(user.id, user.id));
+  const creatorEnabled = Boolean(
+    await db.queryOne(
+      `SELECT 1 FROM creator_profiles WHERE user_id = ? AND creator_enabled = 1
+       UNION SELECT 1 FROM creator_earnings WHERE creator_id = ? AND status = 'pending'`,
+      [user.id, user.id],
+    ),
+  );
   if ((user.role !== "companion" && !creatorEnabled) || user.country !== "KE") {
     return NextResponse.json({ error: "Payout setup is for eligible earners in Kenya." }, { status: 403 });
   }
@@ -60,7 +67,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Secure payout setup is incomplete. Please contact support." }, { status: 503 });
   }
 
-  db.prepare(
+  await db.execute(
     `INSERT INTO payout_recipients
      (user_id, recipient_code, method, currency, account_ciphertext, updated_at)
      VALUES (?, 'intasend-mpesa', 'mobile_money', 'KES', ?, CURRENT_TIMESTAMP)
@@ -70,7 +77,8 @@ export async function POST(request: Request) {
        currency = excluded.currency,
        account_ciphertext = excluded.account_ciphertext,
        updated_at = CURRENT_TIMESTAMP`,
-  ).run(user.id, accountCiphertext);
+    [user.id, accountCiphertext],
+  );
   return NextResponse.json({
     recipient: { method: "mobile_money", currency: "KES" },
     message: "Your M-Pesa payout details are encrypted and saved.",

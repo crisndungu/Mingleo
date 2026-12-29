@@ -27,7 +27,10 @@ export default async function AdminPage() {
         <h1>Safety &amp; <em>moderation.</em></h1>
         <p className="product-lede">Review chat reports with screenshot evidence, and suspend or restore user, creator, and escort accounts.</p>
         {!user ? (
-          <div className="empty-state">Sign in with an administrator account to access moderation tools.</div>
+          <div className="empty-state">
+            You are not signed in on this server instance.{" "}
+            <Link href="/" className="text-link">Sign in with your admin email</Link> to access moderation tools.
+          </div>
         ) : !allowed ? (
           <div className="empty-state">
             Administrator access is required. Set <code>ADMIN_EMAILS</code> in your environment or mark an account with <code>is_admin = 1</code>.

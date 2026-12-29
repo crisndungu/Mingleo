@@ -18,31 +18,30 @@ export const metadata: Metadata = {
 export default async function ProfileSettingsPage() {
   const user = await getCurrentUser();
   const extra = user
-    ? (db
-        .prepare("SELECT avatar_key AS avatarKey FROM users WHERE id = ?")
-        .get(user.id) as { avatarKey: string | null } | undefined)
+    ? await db.queryOne<{ avatarKey: string | null }>(
+        'SELECT avatar_key AS "avatarKey" FROM users WHERE id = ?',
+        [user.id],
+      )
     : undefined;
   const creatorRow = user
-    ? (db
-        .prepare(
-          `SELECT p.creator_enabled AS creatorEnabled,
-                  p.escort_enabled AS escortEnabled,
-                  p.verification_status AS verificationStatus,
-                  (SELECT COUNT(*) FROM creator_content c WHERE c.creator_id = p.user_id AND c.published = 1) AS publishedCount
-           FROM creator_profiles p WHERE p.user_id = ?`,
-        )
-        .get(user.id) as
-        | {
-            creatorEnabled: number;
-            escortEnabled: number;
-            verificationStatus: string;
-            publishedCount: number;
-          }
-        | undefined)
+    ? await db.queryOne<{
+        creatorEnabled: number;
+        escortEnabled: number;
+        verificationStatus: string;
+        publishedCount: number | string;
+      }>(
+        `SELECT p.creator_enabled AS "creatorEnabled",
+                p.escort_enabled AS "escortEnabled",
+                p.verification_status AS "verificationStatus",
+                (SELECT COUNT(*) FROM creator_content c WHERE c.creator_id = p.user_id AND c.published = 1) AS "publishedCount"
+         FROM creator_profiles p WHERE p.user_id = ?`,
+        [user.id],
+      )
     : undefined;
 
   const hasAvatar = Boolean(extra?.avatarKey);
-  const creatorPublic = Boolean(creatorRow?.creatorEnabled && creatorRow.publishedCount > 0 && user?.age_confirmed);
+  const publishedCount = Number(creatorRow?.publishedCount ?? 0);
+  const creatorPublic = Boolean(creatorRow?.creatorEnabled && publishedCount > 0 && user?.age_confirmed);
   const checklist = user
     ? [
         { label: "Profile photo added", done: hasAvatar },
@@ -50,7 +49,7 @@ export default async function ProfileSettingsPage() {
         { label: "Interests listed", done: user.interests.trim().length > 0 },
         {
           label: "Creator post published",
-          done: Boolean(creatorRow?.publishedCount && creatorRow.publishedCount > 0),
+          done: publishedCount > 0,
         },
         ...(creatorRow?.escortEnabled
           ? [{ label: "Escort profile verified", done: creatorRow.verificationStatus === "verified" }]

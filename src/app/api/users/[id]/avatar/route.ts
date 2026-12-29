@@ -20,9 +20,10 @@ export async function GET(
     return NextResponse.json({ error: "Profile photo not found." }, { status: 404 });
   }
 
-  const row = db
-    .prepare("SELECT avatar_key AS avatarKey FROM users WHERE id = ?")
-    .get(userId) as { avatarKey: string | null } | undefined;
+  const row = await db.queryOne<{ avatarKey: string | null }>(
+    'SELECT avatar_key AS "avatarKey" FROM users WHERE id = ?',
+    [userId],
+  );
 
   if (!row?.avatarKey) {
     return NextResponse.json({ error: "Profile photo not found." }, { status: 404 });

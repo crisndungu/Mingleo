@@ -44,20 +44,18 @@ export default async function DiscoverPage({
     (user.role === "companion"
       ? user.membership_active
       : (openCountries as readonly string[]).includes(user.country));
-  const companions = db
-    .prepare(
-      `SELECT u.id, u.display_name AS name, u.country, u.bio, u.interests,
-              CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS hasAvatar,
-              CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS smileVerified
-       FROM users u
-       LEFT JOIN creator_profiles p ON p.user_id = u.id
-       WHERE u.role = 'companion' AND u.membership_active = 1
-         AND u.membership_expires_at > CURRENT_TIMESTAMP
-         AND u.banned_at IS NULL
-       ORDER BY u.created_at DESC`,
-    )
-    .all() as (Companion & { hasAvatar: number; smileVerified: number })[];
-  const creators = getDiscoverableCreators(6);
+  const companions = await db.queryAll<Companion & { hasAvatar: number; smileVerified: number }>(
+    `SELECT u.id, u.display_name AS name, u.country, u.bio, u.interests,
+            CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS "hasAvatar",
+            CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS "smileVerified"
+     FROM users u
+     LEFT JOIN creator_profiles p ON p.user_id = u.id
+     WHERE u.role = 'companion' AND u.membership_active = 1
+       AND u.membership_expires_at > CURRENT_TIMESTAMP
+       AND u.banned_at IS NULL
+     ORDER BY u.created_at DESC`,
+  );
+  const creators = await getDiscoverableCreators(6);
 
   return (
     <main className="product-page">

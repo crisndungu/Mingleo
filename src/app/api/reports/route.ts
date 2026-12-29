@@ -24,7 +24,7 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to submit a report." }, { status: 401 });
 
-  if (!checkRateLimit(`report:${user.id}`, 10, 60 * 60 * 1000)) {
+  if (!(await checkRateLimit(`report:${user.id}`, 10, 60 * 60 * 1000))) {
     return NextResponse.json({ error: "You have submitted too many reports recently. Please wait before submitting another." }, { status: 429 });
   }
 
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const targetExists = db.prepare("SELECT id FROM users WHERE id = ?").get(reportedUserId);
+  const targetExists = await db.queryOne("SELECT id FROM users WHERE id = ?", [reportedUserId]);
   if (!targetExists) {
     return NextResponse.json({ error: "Reported user was not found." }, { status: 404 });
   }
@@ -91,12 +91,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = db
-      .prepare(
-        `INSERT INTO reports (reporter_id, reported_user_id, conversation_id, reason, details, evidence_key)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(user.id, reportedUserId, conversationId, reason, details, evidenceKey);
+    const result = await db.execute(
+      `INSERT INTO reports (reporter_id, reported_user_id, conversation_id, reason, details, evidence_key)
+       VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+      [user.id, reportedUserId, conversationId, reason, details, evidenceKey],
+    );
     return NextResponse.json({ id: Number(result.lastInsertRowid), submitted: true }, { status: 201 });
   } catch (error) {
     if (evidenceKey) {

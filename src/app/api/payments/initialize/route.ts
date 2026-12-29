@@ -59,16 +59,18 @@ export async function POST(request: Request) {
     if (user.country !== "KE" || !user.age_confirmed) {
       return NextResponse.json({ error: "Escort profiles are available to verified adults in Kenya." }, { status: 403 });
     }
-    const profile = db.prepare(
+    const profile = await db.queryOne<{ escort_enabled: number; escort_payment_reference: string | null }>(
       "SELECT escort_enabled, escort_payment_reference FROM creator_profiles WHERE user_id = ?",
-    ).get(user.id) as { escort_enabled: number; escort_payment_reference: string | null } | undefined;
+      [user.id],
+    );
     if (!profile?.escort_enabled) {
       return NextResponse.json({ error: "Choose the escort profile option before paying the signup fee." }, { status: 400 });
     }
     if (profile.escort_payment_reference) {
-      const alreadyPaid = db.prepare(
+      const alreadyPaid = await db.queryOne(
         "SELECT 1 FROM payments WHERE reference = ? AND status = 'success'",
-      ).get(profile.escort_payment_reference);
+        [profile.escort_payment_reference],
+      );
       if (alreadyPaid) {
         return NextResponse.json({ error: "Your escort signup fee has already been paid." }, { status: 409 });
       }
@@ -81,20 +83,25 @@ export async function POST(request: Request) {
     if (!Number.isSafeInteger(requestedContentId) || requestedContentId < 1 || !user.age_confirmed || user.country !== "KE") {
       return NextResponse.json({ error: "Choose an available creator item in Kenya." }, { status: 400 });
     }
-    const content = db.prepare(
+    const content = await db.queryOne<{
+      creator_id: number;
+      price_kes: number;
+      is_view_once: number;
+      published: number;
+    }>(
       `SELECT c.creator_id, c.price_kes, c.is_view_once, c.published
        FROM creator_content c
        JOIN creator_profiles p ON p.user_id = c.creator_id
        WHERE c.id = ? AND p.creator_enabled = 1`,
-    ).get(requestedContentId) as
-      | { creator_id: number; price_kes: number; is_view_once: number; published: number }
-      | undefined;
-    if (!content || !content.published || !content.is_view_once || content.creator_id === user.id) {
+      [requestedContentId],
+    );
+    if (!content || !content.published || content.creator_id === user.id) {
       return NextResponse.json({ error: "This creator item is not available." }, { status: 404 });
     }
-    const existingUnlock = db.prepare(
+    const existingUnlock = await db.queryOne<{ viewed_at: string | Date | null }>(
       "SELECT viewed_at FROM content_unlocks WHERE content_id = ? AND viewer_id = ?",
-    ).get(requestedContentId) as { viewed_at: string | null } | undefined;
+      [requestedContentId, user.id],
+    );
     if (existingUnlock) {
       return NextResponse.json({
         error: existingUnlock.viewed_at
@@ -111,14 +118,17 @@ export async function POST(request: Request) {
     if (!Number.isSafeInteger(escortId) || escortId < 1 || user.country !== "KE") {
       return NextResponse.json({ error: "Choose a valid escort profile in Kenya." }, { status: 400 });
     }
-    const escort = db.prepare(
+    const escort = await db.queryOne<{
+      escort_enabled: number;
+      verification_status: string;
+      escort_payment_reference: string | null;
+    }>(
       `SELECT p.escort_enabled, p.verification_status, p.escort_payment_reference
        FROM creator_profiles p JOIN users u ON u.id = p.user_id
        WHERE p.user_id = ? AND u.age_confirmed = 1
          AND p.profile_photo_key IS NOT NULL`,
-    ).get(escortId) as
-      | { escort_enabled: number; verification_status: string; escort_payment_reference: string | null }
-      | undefined;
+      [escortId],
+    );
     if (
       !escort?.escort_enabled ||
       escort.verification_status !== "verified" ||
@@ -126,15 +136,17 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json({ error: "This profile is not available for details access." }, { status: 404 });
     }
-    const paidSignup = db.prepare(
+    const paidSignup = await db.queryOne(
       "SELECT 1 FROM payments WHERE reference = ? AND status = 'success'",
-    ).get(escort.escort_payment_reference);
+      [escort.escort_payment_reference],
+    );
     if (!paidSignup) {
       return NextResponse.json({ error: "This profile is not available for details access." }, { status: 404 });
     }
-    const existingUnlock = db.prepare(
+    const existingUnlock = await db.queryOne(
       "SELECT 1 FROM escort_unlocks WHERE escort_id = ? AND viewer_id = ?",
-    ).get(escortId, user.id);
+      [escortId, user.id],
+    );
     if (existingUnlock) {
       return NextResponse.json({ error: "You already have access to this profile’s details." }, { status: 409 });
     }
@@ -150,7 +162,7 @@ export async function POST(request: Request) {
     if (!(openCountries as readonly string[]).includes(user.country)) {
       return NextResponse.json({ error: "Conversation checkout is not available for your country." }, { status: 400 });
     }
-    const conversation = getConversationForPeer(user, personId, true);
+    const conversation = await getConversationForPeer(user, personId, true);
     if (!conversation) {
       return NextResponse.json({ error: "That companion or conversation is not available." }, { status: 404 });
     }
@@ -167,30 +179,35 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "A checkout price is not configured for your account." }, { status: 503 });
   }
   const existingPayment =
-  purpose === "conversation"
-    ? (db
-          .prepare(
-            `SELECT authorization_url FROM payments
-             WHERE conversation_id = ? AND provider = 'intasend' AND status = 'pending'
-             ORDER BY created_at DESC LIMIT 1`,
-          )
-          .get(conversationId) as { authorization_url: string | null } | undefined)
+    purpose === "conversation"
+      ? await db.queryOne<{ authorization_url: string | null }>(
+          `SELECT authorization_url FROM payments
+           WHERE conversation_id = ? AND provider = 'intasend' AND status = 'pending'
+           ORDER BY created_at DESC LIMIT 1`,
+          [conversationId],
+        )
       : purpose === "creator_content"
-        ? (db
-            .prepare(
-              `SELECT authorization_url FROM payments
-               WHERE content_id = ? AND user_id = ? AND provider = 'intasend' AND status = 'pending'
-               ORDER BY created_at DESC LIMIT 1`,
-            )
-            .get(contentId, user.id) as { authorization_url: string | null } | undefined)
-      : (db
-          .prepare(
+        ? await db.queryOne<{ authorization_url: string | null }>(
             `SELECT authorization_url FROM payments
-             WHERE user_id = ? AND purpose = ? AND target_user_id IS ?
-               AND provider = 'intasend' AND status = 'pending'
+             WHERE content_id = ? AND user_id = ? AND provider = 'intasend' AND status = 'pending'
              ORDER BY created_at DESC LIMIT 1`,
+            [contentId, user.id],
           )
-          .get(user.id, purpose, targetUserId) as { authorization_url: string | null } | undefined);
+        : targetUserId === null
+          ? await db.queryOne<{ authorization_url: string | null }>(
+              `SELECT authorization_url FROM payments
+               WHERE user_id = ? AND purpose = ? AND target_user_id IS NULL
+                 AND provider = 'intasend' AND status = 'pending'
+               ORDER BY created_at DESC LIMIT 1`,
+              [user.id, purpose],
+            )
+          : await db.queryOne<{ authorization_url: string | null }>(
+              `SELECT authorization_url FROM payments
+               WHERE user_id = ? AND purpose = ? AND target_user_id = ?
+                 AND provider = 'intasend' AND status = 'pending'
+               ORDER BY created_at DESC LIMIT 1`,
+              [user.id, purpose, targetUserId],
+            );
   if (existingPayment?.authorization_url) {
     return NextResponse.json({ authorizationUrl: existingPayment.authorization_url });
   }
@@ -226,11 +243,12 @@ export async function POST(request: Request) {
   ) {
     return NextResponse.json({ error: "IntaSend returned an incomplete checkout response." }, { status: 502 });
   }
-  db.prepare(
+  await db.execute(
     `INSERT INTO payments
      (reference, user_id, amount, currency, purpose, conversation_id, target_user_id,
       content_id, authorization_url, provider, invoice_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'intasend', ?)`,
-  ).run(reference, user.id, price.amount, price.currency, purpose, conversationId, targetUserId, contentId, authorizationUrl, invoiceId);
+    [reference, user.id, price.amount, price.currency, purpose, conversationId, targetUserId, contentId, authorizationUrl, invoiceId],
+  );
   return NextResponse.json({ authorizationUrl });
 }

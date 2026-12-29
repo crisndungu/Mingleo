@@ -12,8 +12,8 @@ const baseUrl = (() => {
   }
 })();
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const creators = getDiscoverableCreators();
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const creators = await getDiscoverableCreators();
   const staticRoutes: MetadataRoute.Sitemap = [
     {
       url: `${baseUrl}/`,

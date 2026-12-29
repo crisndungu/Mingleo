@@ -15,9 +15,10 @@ export async function GET() {
   if (!user || !user.age_confirmed || user.country !== "KE") {
     return NextResponse.json({ error: "An adult account in Kenya is required." }, { status: 403 });
   }
-  const profile = db
-    .prepare("SELECT profile_photo_key AS photoKey FROM creator_profiles WHERE user_id = ?")
-    .get(user.id) as { photoKey: string | null } | undefined;
+  const profile = await db.queryOne<{ photoKey: string | null }>(
+    'SELECT profile_photo_key AS "photoKey" FROM creator_profiles WHERE user_id = ?',
+    [user.id],
+  );
 
   if (!profile?.photoKey) {
     return NextResponse.json({ error: "No escort portrait uploaded yet." }, { status: 404 });
@@ -48,9 +49,10 @@ export async function POST(request: Request) {
   if (!user || !user.age_confirmed || user.country !== "KE") {
     return NextResponse.json({ error: "An adult account in Kenya is required." }, { status: 403 });
   }
-  const profile = db.prepare(
-    "SELECT escort_enabled, profile_photo_key AS profilePhotoKey FROM creator_profiles WHERE user_id = ?",
-  ).get(user.id) as { escort_enabled: number; profilePhotoKey: string | null } | undefined;
+  const profile = await db.queryOne<{ escort_enabled: number; profilePhotoKey: string | null }>(
+    'SELECT escort_enabled, profile_photo_key AS "profilePhotoKey" FROM creator_profiles WHERE user_id = ?',
+    [user.id],
+  );
   if (!profile?.escort_enabled) {
     return NextResponse.json({ error: "Enable your escort profile before adding a verification photo." }, { status: 403 });
   }
@@ -85,12 +87,13 @@ export async function POST(request: Request) {
   const photoKey = randomUUID();
   try {
     await savePrivateMedia(photoKey, encryptedPhoto);
-    const updated = db.prepare(
+    const updated = await db.execute(
       `UPDATE creator_profiles
        SET profile_photo_key = ?, verification_status = 'pending',
            verification_reference = NULL, verification_job_id = NULL
        WHERE user_id = ? AND escort_enabled = 1`,
-    ).run(photoKey, user.id);
+      [photoKey, user.id],
+    );
     if (updated.changes !== 1) throw new Error("Escort profile changed while saving its photo.");
   } catch (error) {
     try {
@@ -119,22 +122,24 @@ export async function DELETE() {
   if (!user || !user.age_confirmed || user.country !== "KE") {
     return NextResponse.json({ error: "An adult account in Kenya is required." }, { status: 403 });
   }
-  const profile = db
-    .prepare("SELECT profile_photo_key AS profilePhotoKey FROM creator_profiles WHERE user_id = ?")
-    .get(user.id) as { profilePhotoKey: string | null } | undefined;
+  const profile = await db.queryOne<{ profilePhotoKey: string | null }>(
+    'SELECT profile_photo_key AS "profilePhotoKey" FROM creator_profiles WHERE user_id = ?',
+    [user.id],
+  );
 
   if (!profile?.profilePhotoKey) {
     return NextResponse.json({ deleted: true });
   }
 
-  db.prepare(
+  await db.execute(
     `UPDATE creator_profiles
      SET profile_photo_key = NULL,
          verification_status = 'not_started',
          verification_reference = NULL,
          verification_job_id = NULL
      WHERE user_id = ?`,
-  ).run(user.id);
+    [user.id],
+  );
 
   try {
     await removePrivateMedia(profile.profilePhotoKey);

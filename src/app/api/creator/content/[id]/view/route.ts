@@ -45,13 +45,12 @@ export async function GET(
   }
 
   // Allow the creator who owns this post to preview it safely without consuming an unlock.
-  const owned = db
-    .prepare(
-      `SELECT storage_key AS storageKey, media_type AS mediaType
-       FROM creator_content
-       WHERE id = ? AND creator_id = ?`,
-    )
-    .get(contentId, user.id) as { storageKey: string; mediaType: string } | undefined;
+  const owned = await db.queryOne<{ storageKey: string; mediaType: string }>(
+    `SELECT storage_key AS "storageKey", media_type AS "mediaType"
+     FROM creator_content
+     WHERE id = ? AND creator_id = ?`,
+    [contentId, user.id],
+  );
 
   if (owned) {
     if (!supportedTypes.has(owned.mediaType)) {
@@ -66,23 +65,20 @@ export async function GET(
     }
   }
 
-  const unlock = db
-    .prepare(
-      `SELECT x.id AS unlockId, x.viewed_at AS viewedAt, c.storage_key AS storageKey,
-              c.media_type AS mediaType, c.is_view_once AS isViewOnce
-       FROM content_unlocks x
-       JOIN creator_content c ON c.id = x.content_id
-       WHERE x.content_id = ? AND x.viewer_id = ? AND c.published = 1`,
-    )
-    .get(contentId, user.id) as
-    | {
-        unlockId: number;
-        viewedAt: string | null;
-        storageKey: string;
-        mediaType: string;
-        isViewOnce: number;
-      }
-    | undefined;
+  const unlock = await db.queryOne<{
+    unlockId: number;
+    viewedAt: string | Date | null;
+    storageKey: string;
+    mediaType: string;
+    isViewOnce: number;
+  }>(
+    `SELECT x.id AS "unlockId", x.viewed_at AS "viewedAt", c.storage_key AS "storageKey",
+            c.media_type AS "mediaType", c.is_view_once AS "isViewOnce"
+     FROM content_unlocks x
+     JOIN creator_content c ON c.id = x.content_id
+     WHERE x.content_id = ? AND x.viewer_id = ? AND c.published = 1`,
+    [contentId, user.id],
+  );
 
   if (!unlock) return NextResponse.json({ error: "Unlock this content before viewing." }, { status: 403 });
   if (unlock.isViewOnce && unlock.viewedAt) {
@@ -101,9 +97,10 @@ export async function GET(
   }
 
   if (unlock.isViewOnce) {
-    const markViewed = db
-      .prepare("UPDATE content_unlocks SET viewed_at = CURRENT_TIMESTAMP WHERE id = ? AND viewed_at IS NULL")
-      .run(unlock.unlockId);
+    const markViewed = await db.execute(
+      "UPDATE content_unlocks SET viewed_at = CURRENT_TIMESTAMP WHERE id = ? AND viewed_at IS NULL",
+      [unlock.unlockId],
+    );
     if (markViewed.changes !== 1) {
       return NextResponse.json({ error: "This content has already been viewed." }, { status: 410 });
     }

@@ -27,9 +27,10 @@ export async function GET(
     return NextResponse.json({ error: "Report not found." }, { status: 404 });
   }
 
-  const row = db
-    .prepare("SELECT evidence_key AS evidenceKey FROM reports WHERE id = ?")
-    .get(reportId) as { evidenceKey: string | null } | undefined;
+  const row = await db.queryOne<{ evidenceKey: string | null }>(
+    'SELECT evidence_key AS "evidenceKey" FROM reports WHERE id = ?',
+    [reportId],
+  );
 
   if (!row?.evidenceKey) {
     return NextResponse.json({ error: "No evidence attached to this report." }, { status: 404 });

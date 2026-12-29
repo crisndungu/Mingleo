@@ -164,6 +164,23 @@ export default function AdminConsole() {
     }
   }
 
+  async function seedDemoData() {
+    setError("");
+    setNotice("");
+    setBusyKey("seed");
+    try {
+      const response = await fetch("/api/demo/seed", { method: "POST" });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Test data could not be loaded.");
+      await loadOverview();
+      setNotice("Sample companions, creators, pending verification, report, and test chats loaded.");
+    } catch (seedError) {
+      setError(seedError instanceof Error ? seedError.message : "Test data could not be loaded.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   if (loading) return <p className="loading-note">Loading moderation console…</p>;
 
   const openCount = reports.filter((report) => report.status === "open").length;
@@ -221,6 +238,15 @@ export default function AdminConsole() {
           onClick={() => setTab("users")}
         >
           <Ban size={14} /> Users, Creators & Escorts ({users.length})
+        </button>
+        <button
+          type="button"
+          className="profile-chip-btn"
+          style={{ marginLeft: "auto" }}
+          disabled={busyKey === "seed"}
+          onClick={() => void seedDemoData()}
+        >
+          {busyKey === "seed" ? "Loading…" : "Load sample test data"}
         </button>
       </div>
 

@@ -18,23 +18,27 @@ type CreatorProfile = {
   profile_photo_key: string | null;
 };
 
-function getProfile(userId: number) {
-  return db.prepare(
+async function getProfile(userId: number) {
+  return db.queryOne<CreatorProfile>(
     `SELECT creator_enabled, escort_enabled, city, creator_price_kes,
             verification_status, verification_job_id, escort_payment_reference,
             escort_contact_ciphertext, profile_photo_key
      FROM creator_profiles WHERE user_id = ?`,
-  ).get(userId) as CreatorProfile | undefined;
+    [userId],
+  );
 }
 
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to manage your profile." }, { status: 401 });
-  const profile = getProfile(user.id);
+  const profile = await getProfile(user.id);
   const paid = profile?.escort_payment_reference
-    ? Boolean(db.prepare(
-        "SELECT 1 FROM payments WHERE reference = ? AND status = 'success'",
-      ).get(profile.escort_payment_reference))
+    ? Boolean(
+        await db.queryOne(
+          "SELECT 1 FROM payments WHERE reference = ? AND status = 'success'",
+          [profile.escort_payment_reference],
+        ),
+      )
     : false;
   const smileId = getSmileIdConfiguration();
   return NextResponse.json({
@@ -93,7 +97,7 @@ export async function POST(request: Request) {
   if (creatorEnabled && price !== null && (!Number.isSafeInteger(price) || price < 10 || price > 100_000)) {
     return NextResponse.json({ error: "Set a default post price between KES 10 and KES 100,000, or leave it blank." }, { status: 400 });
   }
-  const existing = getProfile(user.id);
+  const existing = await getProfile(user.id);
   if (
     escortEnabled &&
     (user.country !== "KE" ||
@@ -113,7 +117,7 @@ export async function POST(request: Request) {
     }
   }
   const preserveVerification = escortEnabled && existing?.escort_enabled;
-  db.prepare(
+  await db.execute(
     `INSERT INTO creator_profiles
      (user_id, creator_enabled, escort_enabled, city, creator_price_kes,
       escort_contact_ciphertext, verification_status, verification_reference, escort_payment_reference)
@@ -125,21 +129,22 @@ export async function POST(request: Request) {
        creator_price_kes = excluded.creator_price_kes,
        escort_contact_ciphertext = excluded.escort_contact_ciphertext,
        verification_status = ?,
-       verification_reference = CASE WHEN ? THEN creator_profiles.verification_reference ELSE NULL END,
-       verification_job_id = CASE WHEN ? THEN creator_profiles.verification_job_id ELSE NULL END,
+       verification_reference = CASE WHEN ? = 1 THEN creator_profiles.verification_reference ELSE NULL END,
+       verification_job_id = CASE WHEN ? = 1 THEN creator_profiles.verification_job_id ELSE NULL END,
        escort_payment_reference = creator_profiles.escort_payment_reference`,
-  ).run(
-    user.id,
-    Number(creatorEnabled),
-    Number(escortEnabled),
-    city,
-    creatorEnabled ? price : null,
-    contactCiphertext,
-    escortEnabled && existing?.escort_payment_reference ? existing.verification_status : "not_started",
-    escortEnabled ? existing?.escort_payment_reference ?? null : null,
-    preserveVerification ? existing?.verification_status ?? "not_started" : "not_started",
-    Number(preserveVerification),
-    Number(preserveVerification),
+    [
+      user.id,
+      Number(creatorEnabled),
+      Number(escortEnabled),
+      city,
+      creatorEnabled ? price : null,
+      contactCiphertext,
+      escortEnabled && existing?.escort_payment_reference ? existing.verification_status : "not_started",
+      escortEnabled ? existing?.escort_payment_reference ?? null : null,
+      preserveVerification ? existing?.verification_status ?? "not_started" : "not_started",
+      Number(preserveVerification),
+      Number(preserveVerification),
+    ],
   );
   return NextResponse.json({ saved: true });
 }

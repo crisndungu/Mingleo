@@ -48,12 +48,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Smile ID webhook is missing verification identifiers." }, { status: 400 });
   }
 
-  const profile = db.prepare(
-    `SELECT user_id AS userId
+  const profile = await db.queryOne<{ userId: number }>(
+    `SELECT user_id AS "userId"
      FROM creator_profiles
      WHERE verification_reference = ? AND verification_job_id = ?
        AND verification_status = 'pending' AND escort_enabled = 1`,
-  ).get(reference, jobId) as { userId: number } | undefined;
+    [reference, jobId],
+  );
   if (!profile) return NextResponse.json({ received: true, ignored: true });
 
   try {
@@ -88,13 +89,14 @@ export async function POST(request: Request) {
         : reportedStatus === "error"
           ? "not_started"
           : "pending";
-    db.prepare(
+    await db.execute(
       `UPDATE creator_profiles
        SET verification_status = ?,
            verification_job_id = CASE WHEN ? = 'not_started' THEN NULL ELSE verification_job_id END
        WHERE user_id = ? AND verification_reference = ? AND verification_job_id = ?
          AND verification_status = 'pending'`,
-    ).run(verifiedStatus, verifiedStatus, profile.userId, reference, jobId);
+      [verifiedStatus, verifiedStatus, profile.userId, reference, jobId],
+    );
     return NextResponse.json({ received: true });
   } catch (error) {
     console.error("Smile ID verification status could not be checked.", error);

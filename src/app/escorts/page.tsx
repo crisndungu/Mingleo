@@ -24,7 +24,7 @@ type EscortProfile = {
 
 export default async function EscortsPage() {
   const user = await getCurrentUser();
-  const profiles = db.prepare(
+  const profiles = await db.queryAll<EscortProfile>(
     `SELECT u.id, u.display_name AS name, u.bio, u.interests, p.city
      FROM creator_profiles p
      JOIN users u ON u.id = p.user_id
@@ -34,7 +34,7 @@ export default async function EscortsPage() {
        AND u.age_confirmed = 1
        AND u.banned_at IS NULL
      ORDER BY p.created_at DESC`,
-  ).all() as EscortProfile[];
+  );
 
   return (
     <main className="product-page">

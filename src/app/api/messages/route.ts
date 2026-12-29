@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   if (!Number.isSafeInteger(peerId) || peerId < 1) {
     return NextResponse.json({ error: "Choose a valid person." }, { status: 400 });
   }
-  const conversation = getConversationForPeer(user, peerId, false);
+  const conversation = await getConversationForPeer(user, peerId, false);
   if (!conversation && user.role === "member") {
     return NextResponse.json({ error: "Start a new $5 conversation with this companion.", conversationId: null }, { status: 402 });
   }
@@ -34,11 +34,10 @@ export async function GET(request: Request) {
   if (conversation.status !== "active") {
     return NextResponse.json({ error: "This conversation has been completed." }, { status: 410 });
   }
-  const messages = db
-    .prepare(
-      "SELECT id, sender_id AS senderId, body, created_at AS createdAt FROM messages WHERE conversation_id = ? ORDER BY id ASC",
-    )
-    .all(conversation.id);
+  const messages = await db.queryAll(
+    'SELECT id, sender_id AS "senderId", body, created_at AS "createdAt" FROM messages WHERE conversation_id = ? ORDER BY id ASC',
+    [conversation.id],
+  );
   return NextResponse.json({
     messages,
     conversationId: conversation.id,
@@ -63,7 +62,7 @@ export async function POST(request: Request) {
   if (!message || message.length > 1000) {
     return NextResponse.json({ error: "Messages must be between 1 and 1,000 characters." }, { status: 400 });
   }
-  const conversation = getConversationForPeer(user, peerId, false);
+  const conversation = await getConversationForPeer(user, peerId, false);
   if (!conversation && user.role === "member") {
     return NextResponse.json({ error: "Pay $5 to start a new conversation." }, { status: 402 });
   }
@@ -77,9 +76,7 @@ export async function POST(request: Request) {
 
   if (conversation.kind !== "escort" && containsPhoneNumber(message)) {
     const isRegisteredEscort = Boolean(
-      db
-        .prepare("SELECT 1 FROM creator_profiles WHERE user_id = ? AND escort_enabled = 1")
-        .get(user.id),
+      await db.queryOne("SELECT 1 FROM creator_profiles WHERE user_id = ? AND escort_enabled = 1", [user.id]),
     );
     if (!isRegisteredEscort) {
       return NextResponse.json(
@@ -92,10 +89,10 @@ export async function POST(request: Request) {
     }
   }
 
-  db.prepare("INSERT INTO messages (conversation_id, sender_id, body) VALUES (?, ?, ?)").run(
+  await db.execute("INSERT INTO messages (conversation_id, sender_id, body) VALUES (?, ?, ?)", [
     conversation.id,
     user.id,
     message,
-  );
+  ]);
   return NextResponse.json({ ok: true }, { status: 201 });
 }

@@ -46,13 +46,18 @@ type RawCreatorRow = {
   city: string;
   bio: string;
   interests: string;
-  postCount: number;
-  startingPriceKes: number;
-  latestPostAt: string;
+  postCount: number | string;
+  startingPriceKes: number | string;
+  latestPostAt: string | Date;
   latestTitle: string;
   hasAvatar: number;
   smileVerified: number;
 };
+
+function toIsoString(value: string | Date): string {
+  if (value instanceof Date) return value.toISOString();
+  return value.includes("T") ? value : `${value.replace(" ", "T")}Z`;
+}
 
 function mapCreatorRow(row: RawCreatorRow): DiscoverableCreator {
   return {
@@ -65,16 +70,16 @@ function mapCreatorRow(row: RawCreatorRow): DiscoverableCreator {
       .split(",")
       .map((item) => item.trim())
       .filter(Boolean),
-    postCount: row.postCount,
-    startingPriceKes: row.startingPriceKes,
-    latestPostAt: row.latestPostAt,
+    postCount: Number(row.postCount),
+    startingPriceKes: Number(row.startingPriceKes),
+    latestPostAt: toIsoString(row.latestPostAt),
     latestTitle: row.latestTitle,
     hasAvatar: Boolean(row.hasAvatar),
     smileVerified: Boolean(row.smileVerified),
   };
 }
 
-export function getDiscoverableCreators(limit?: number): DiscoverableCreator[] {
+export async function getDiscoverableCreators(limit?: number): Promise<DiscoverableCreator[]> {
   const safeLimit = limit && Number.isSafeInteger(limit) && limit > 0 ? limit : null;
   const sql = `
     SELECT
@@ -84,18 +89,18 @@ export function getDiscoverableCreators(limit?: number): DiscoverableCreator[] {
       p.city,
       u.bio,
       u.interests,
-      CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS hasAvatar,
-      CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS smileVerified,
-      COUNT(c.id) AS postCount,
-      MIN(c.price_kes) AS startingPriceKes,
-      MAX(c.created_at) AS latestPostAt,
+      CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS "hasAvatar",
+      CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS "smileVerified",
+      COUNT(c.id) AS "postCount",
+      MIN(c.price_kes) AS "startingPriceKes",
+      MAX(c.created_at) AS "latestPostAt",
       (
         SELECT c2.title
         FROM creator_content c2
         WHERE c2.creator_id = u.id AND c2.published = 1
         ORDER BY c2.created_at DESC, c2.id DESC
         LIMIT 1
-      ) AS latestTitle
+      ) AS "latestTitle"
     FROM creator_profiles p
     JOIN users u ON u.id = p.user_id
     JOIN creator_content c ON c.creator_id = u.id AND c.published = 1
@@ -103,70 +108,68 @@ export function getDiscoverableCreators(limit?: number): DiscoverableCreator[] {
       AND u.age_confirmed = 1
       AND u.banned_at IS NULL
     GROUP BY u.id, u.display_name, u.country, p.city, u.bio, u.interests, u.avatar_key, p.verification_status
-    ORDER BY latestPostAt DESC, u.id DESC
+    ORDER BY "latestPostAt" DESC, u.id DESC
     ${safeLimit ? "LIMIT ?" : ""}
   `;
-  const rows = (safeLimit ? db.prepare(sql).all(safeLimit) : db.prepare(sql).all()) as RawCreatorRow[];
+  const rows = await db.queryAll<RawCreatorRow>(sql, safeLimit ? [safeLimit] : []);
   return rows.map(mapCreatorRow);
 }
 
-export function getDiscoverableCreatorById(creatorId: number): {
+export async function getDiscoverableCreatorById(creatorId: number): Promise<{
   creator: DiscoverableCreator;
   posts: DiscoverablePost[];
-} | null {
+} | null> {
   if (!Number.isSafeInteger(creatorId) || creatorId < 1) return null;
 
-  const row = db
-    .prepare(
-      `SELECT
-        u.id,
-        u.display_name AS name,
-        u.country,
-        p.city,
-        u.bio,
-        u.interests,
-        CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS hasAvatar,
-        CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS smileVerified,
-        COUNT(c.id) AS postCount,
-        MIN(c.price_kes) AS startingPriceKes,
-        MAX(c.created_at) AS latestPostAt,
-        (
-          SELECT c2.title
-          FROM creator_content c2
-          WHERE c2.creator_id = u.id AND c2.published = 1
-          ORDER BY c2.created_at DESC, c2.id DESC
-          LIMIT 1
-        ) AS latestTitle
-      FROM creator_profiles p
-      JOIN users u ON u.id = p.user_id
-      JOIN creator_content c ON c.creator_id = u.id AND c.published = 1
-      WHERE u.id = ?
-        AND p.creator_enabled = 1
-        AND u.age_confirmed = 1
-        AND u.banned_at IS NULL
-      GROUP BY u.id, u.display_name, u.country, p.city, u.bio, u.interests, u.avatar_key, p.verification_status`,
-    )
-    .get(creatorId) as RawCreatorRow | undefined;
+  const row = await db.queryOne<RawCreatorRow>(
+    `SELECT
+      u.id,
+      u.display_name AS name,
+      u.country,
+      p.city,
+      u.bio,
+      u.interests,
+      CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS "hasAvatar",
+      CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS "smileVerified",
+      COUNT(c.id) AS "postCount",
+      MIN(c.price_kes) AS "startingPriceKes",
+      MAX(c.created_at) AS "latestPostAt",
+      (
+        SELECT c2.title
+        FROM creator_content c2
+        WHERE c2.creator_id = u.id AND c2.published = 1
+        ORDER BY c2.created_at DESC, c2.id DESC
+        LIMIT 1
+      ) AS "latestTitle"
+    FROM creator_profiles p
+    JOIN users u ON u.id = p.user_id
+    JOIN creator_content c ON c.creator_id = u.id AND c.published = 1
+    WHERE u.id = ?
+      AND p.creator_enabled = 1
+      AND u.age_confirmed = 1
+      AND u.banned_at IS NULL
+    GROUP BY u.id, u.display_name, u.country, p.city, u.bio, u.interests, u.avatar_key, p.verification_status`,
+    [creatorId],
+  );
 
   if (!row) return null;
 
-  const rawPosts = db
-    .prepare(
-      `SELECT id, title, preview, price_kes AS priceKes, media_type AS mediaType,
-              is_view_once AS isViewOnce, created_at AS createdAt
-       FROM creator_content
-       WHERE creator_id = ? AND published = 1
-       ORDER BY created_at DESC, id DESC`,
-    )
-    .all(creatorId) as {
+  const rawPosts = await db.queryAll<{
     id: number;
     title: string;
     preview: string;
     priceKes: number;
     mediaType: string;
     isViewOnce: number;
-    createdAt: string;
-  }[];
+    createdAt: string | Date;
+  }>(
+    `SELECT id, title, preview, price_kes AS "priceKes", media_type AS "mediaType",
+            is_view_once AS "isViewOnce", created_at AS "createdAt"
+     FROM creator_content
+     WHERE creator_id = ? AND published = 1
+     ORDER BY created_at DESC, id DESC`,
+    [creatorId],
+  );
 
   return {
     creator: mapCreatorRow(row),
@@ -181,40 +184,13 @@ export function getDiscoverableCreatorById(creatorId: number): {
           ? "video"
           : "media",
       isViewOnce: Boolean(post.isViewOnce),
-      createdAt: post.createdAt,
+      createdAt: toIsoString(post.createdAt),
     })),
   };
 }
 
-export function getCommunitySpotlight(limit = 4): CommunitySpotlightMember[] {
-  const rows = db
-    .prepare(
-      `SELECT
-        u.id,
-        u.display_name AS name,
-        u.country,
-        COALESCE(NULLIF(p.city, ''), u.country) AS city,
-        u.bio,
-        u.interests,
-        u.role,
-        CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS hasAvatar,
-        CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS smileVerified,
-        COALESCE(p.creator_enabled, 0) AS creatorEnabled,
-        COALESCE(p.escort_enabled, 0) AS escortEnabled,
-        (SELECT COUNT(*) FROM creator_content c WHERE c.creator_id = u.id AND c.published = 1) AS postCount
-      FROM users u
-      LEFT JOIN creator_profiles p ON p.user_id = u.id
-      WHERE u.banned_at IS NULL
-        AND u.age_confirmed = 1
-        AND (
-          (u.role = 'companion' AND u.membership_active = 1 AND u.membership_expires_at > CURRENT_TIMESTAMP)
-          OR (p.creator_enabled = 1 AND EXISTS (SELECT 1 FROM creator_content c WHERE c.creator_id = u.id AND c.published = 1))
-          OR (p.escort_enabled = 1 AND p.verification_status = 'verified')
-        )
-      ORDER BY u.created_at DESC, u.id DESC
-      LIMIT ?`,
-    )
-    .all(limit) as {
+export async function getCommunitySpotlight(limit = 4): Promise<CommunitySpotlightMember[]> {
+  const rows = await db.queryAll<{
     id: number;
     name: string;
     country: string;
@@ -226,11 +202,37 @@ export function getCommunitySpotlight(limit = 4): CommunitySpotlightMember[] {
     smileVerified: number;
     creatorEnabled: number;
     escortEnabled: number;
-    postCount: number;
-  }[];
+    postCount: number | string;
+  }>(
+    `SELECT
+      u.id,
+      u.display_name AS name,
+      u.country,
+      COALESCE(NULLIF(p.city, ''), u.country) AS city,
+      u.bio,
+      u.interests,
+      u.role,
+      CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS "hasAvatar",
+      CASE WHEN p.verification_status = 'verified' THEN 1 ELSE 0 END AS "smileVerified",
+      COALESCE(p.creator_enabled, 0) AS "creatorEnabled",
+      COALESCE(p.escort_enabled, 0) AS "escortEnabled",
+      (SELECT COUNT(*) FROM creator_content c WHERE c.creator_id = u.id AND c.published = 1) AS "postCount"
+    FROM users u
+    LEFT JOIN creator_profiles p ON p.user_id = u.id
+    WHERE u.banned_at IS NULL
+      AND u.age_confirmed = 1
+      AND (
+        (u.role = 'companion' AND u.membership_active = 1 AND u.membership_expires_at > CURRENT_TIMESTAMP)
+        OR (p.creator_enabled = 1 AND EXISTS (SELECT 1 FROM creator_content c WHERE c.creator_id = u.id AND c.published = 1))
+        OR (p.escort_enabled = 1 AND p.verification_status = 'verified')
+      )
+    ORDER BY u.created_at DESC, u.id DESC
+    LIMIT ?`,
+    [limit],
+  );
 
   return rows.map((row) => {
-    const isCreator = row.creatorEnabled === 1 && row.postCount > 0;
+    const isCreator = row.creatorEnabled === 1 && Number(row.postCount) > 0;
     const isEscort = row.escortEnabled === 1 && row.smileVerified === 1;
     const badge = isCreator ? "Creator" : isEscort ? "Verified" : "Companion";
     const href = isCreator

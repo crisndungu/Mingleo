@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
-  if (!checkRateLimit(`signup:${ip}`, 15, 60 * 60 * 1000)) {
+  if (!(await checkRateLimit(`signup:${ip}`, 15, 60 * 60 * 1000))) {
     return NextResponse.json(
       { error: "Too many signup attempts from this connection. Please try again later." },
       { status: 429 },
@@ -59,17 +59,16 @@ export async function POST(request: Request) {
   if (role === "companion" && bio.length < 20) {
     return NextResponse.json({ error: "Add a short introduction of at least 20 characters." }, { status: 400 });
   }
-  if (db.prepare("SELECT id FROM users WHERE email = ?").get(email)) {
+  if (await db.queryOne("SELECT id FROM users WHERE email = ?", [email])) {
     return NextResponse.json({ error: "An account already exists for that email." }, { status: 409 });
   }
 
-  const result = db
-    .prepare(
-      "INSERT INTO users (email, password_hash, display_name, country, role, bio, interests, age_confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
-    )
-    .run(email, hashPassword(password), displayName, country, role, bio, interests);
-  if (role === "companion") {
-    db.prepare("INSERT INTO creator_profiles (user_id) VALUES (?)").run(Number(result.lastInsertRowid));
+  const result = await db.execute(
+    "INSERT INTO users (email, password_hash, display_name, country, role, bio, interests, age_confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, 1) RETURNING id",
+    [email, hashPassword(password), displayName, country, role, bio, interests],
+  );
+  if (role === "companion" && result.lastInsertRowid) {
+    await db.execute("INSERT INTO creator_profiles (user_id) VALUES (?)", [result.lastInsertRowid]);
   }
   await setSession(Number(result.lastInsertRowid));
   return NextResponse.json({ ok: true }, { status: 201 });

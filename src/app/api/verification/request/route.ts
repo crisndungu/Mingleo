@@ -10,17 +10,18 @@ export async function POST() {
     return NextResponse.json({ error: "An adult account in Kenya is required." }, { status: 403 });
   }
 
-  const profile = db
-    .prepare(
-      `SELECT p.escort_enabled AS escortEnabled,
-              p.profile_photo_key AS profilePhotoKey,
-              p.escort_payment_reference AS paymentRef
-       FROM creator_profiles p
-       WHERE p.user_id = ?`,
-    )
-    .get(user.id) as
-    | { escortEnabled: number; profilePhotoKey: string | null; paymentRef: string | null }
-    | undefined;
+  const profile = await db.queryOne<{
+    escortEnabled: number;
+    profilePhotoKey: string | null;
+    paymentRef: string | null;
+  }>(
+    `SELECT p.escort_enabled AS "escortEnabled",
+            p.profile_photo_key AS "profilePhotoKey",
+            p.escort_payment_reference AS "paymentRef"
+     FROM creator_profiles p
+     WHERE p.user_id = ?`,
+    [user.id],
+  );
 
   if (!profile?.escortEnabled) {
     return NextResponse.json({ error: "Enable your escort profile first." }, { status: 400 });
@@ -28,9 +29,10 @@ export async function POST() {
   if (!profile.paymentRef) {
     return NextResponse.json({ error: "Complete the escort signup payment first." }, { status: 402 });
   }
-  const paid = db
-    .prepare("SELECT 1 FROM payments WHERE reference = ? AND status = 'success'")
-    .get(profile.paymentRef);
+  const paid = await db.queryOne(
+    "SELECT 1 FROM payments WHERE reference = ? AND status = 'success'",
+    [profile.paymentRef],
+  );
   if (!paid) {
     return NextResponse.json({ error: "Complete the escort signup payment first." }, { status: 402 });
   }
@@ -38,11 +40,12 @@ export async function POST() {
     return NextResponse.json({ error: "Upload a profile portrait before submitting for verification." }, { status: 400 });
   }
 
-  db.prepare(
+  await db.execute(
     `UPDATE creator_profiles
      SET verification_status = 'pending', verification_job_id = NULL
      WHERE user_id = ?`,
-  ).run(user.id);
+    [user.id],
+  );
 
   return NextResponse.json({
     submitted: true,

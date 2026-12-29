@@ -69,8 +69,8 @@ const structuredData = {
   ],
 };
 
-export default function HomePage() {
-  const creators = getDiscoverableCreators(4).map((creator) => ({
+export default async function HomePage() {
+  const creators = (await getDiscoverableCreators(4)).map((creator) => ({
     id: creator.id,
     name: creator.name,
     country: creator.country,
@@ -82,7 +82,7 @@ export default function HomePage() {
     hasAvatar: creator.hasAvatar,
     smileVerified: creator.smileVerified,
   }));
-  const spotlight = getCommunitySpotlight(4);
+  const spotlight = await getCommunitySpotlight(4);
 
   return (
     <>

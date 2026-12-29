@@ -17,7 +17,7 @@ export async function POST(
   if (!Number.isSafeInteger(conversationId) || conversationId < 1) {
     return NextResponse.json({ error: "Choose a valid conversation." }, { status: 400 });
   }
-  const conversation = getConversationById(conversationId);
+  const conversation = await getConversationById(conversationId);
   if (!conversation || (conversation.member_id !== user.id && conversation.companion_id !== user.id)) {
     return NextResponse.json({ error: "This conversation is not available." }, { status: 404 });
   }
@@ -25,21 +25,31 @@ export async function POST(
     return NextResponse.json({ error: "Only an active conversation can be completed." }, { status: 409 });
   }
   const isMember = conversation.member_id === user.id;
-  const updateCompletion = db.transaction(() => {
-    db.prepare(
+  const updated = await db.transaction(async (tx) => {
+    await tx.execute(
       `UPDATE conversations SET ${isMember ? "member_completed" : "companion_completed"} = 1 WHERE id = ?`,
-    ).run(conversationId);
-    const latest = getConversationById(conversationId);
+      [conversationId],
+    );
+    const latest = await tx.queryOne<typeof conversation>(
+      `SELECT id, member_id, companion_id, status, member_completed, companion_completed, kind
+       FROM conversations WHERE id = ?`,
+      [conversationId],
+    );
     if (!latest) throw new Error("Conversation disappeared during completion.");
     if (latest.member_completed && latest.companion_completed) {
-      db.prepare("UPDATE conversations SET status = 'completed' WHERE id = ?").run(conversationId);
-      db.prepare(
-        "INSERT OR IGNORE INTO earnings (conversation_id, companion_id, amount, currency) VALUES (?, ?, ?, ?)",
-      ).run(conversationId, latest.companion_id, companionEarning.amount, companionEarning.currency);
+      await tx.execute("UPDATE conversations SET status = 'completed' WHERE id = ?", [conversationId]);
+      await tx.execute(
+        `INSERT INTO earnings (conversation_id, companion_id, amount, currency)
+         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        [conversationId, latest.companion_id, companionEarning.amount, companionEarning.currency],
+      );
     }
-    return getConversationById(conversationId);
+    return tx.queryOne<typeof conversation>(
+      `SELECT id, member_id, companion_id, status, member_completed, companion_completed, kind
+       FROM conversations WHERE id = ?`,
+      [conversationId],
+    );
   });
-  const updated = updateCompletion();
   if (!updated) throw new Error("Conversation disappeared after completion.");
 
   const completed = updated.status === "completed";

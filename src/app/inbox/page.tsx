@@ -53,6 +53,7 @@ export default function InboxPage() {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState("");
   const [reportSuccess, setReportSuccess] = useState("");
+  const [seeding, setSeeding] = useState(false);
 
   useEffect(() => {
     const requestedId = Number(new URLSearchParams(window.location.search).get("person"));
@@ -210,6 +211,30 @@ export default function InboxPage() {
     }
   }
 
+  async function loadDemoChats() {
+    setSeeding(true);
+    setError("");
+    try {
+      const seedRes = await fetch("/api/demo/seed", { method: "POST" });
+      const seedData = (await seedRes.json()) as { error?: string };
+      if (!seedRes.ok) {
+        setError(seedData.error ?? "Sample chats could not be loaded.");
+        return;
+      }
+      const contacts = await fetch("/api/conversations");
+      const data = (await contacts.json()) as { people?: Person[]; error?: string };
+      if (contacts.ok) {
+        const list = data.people ?? [];
+        setPeople(list);
+        setSelected(list[0]?.id ?? null);
+      }
+    } catch {
+      setError("Sample chats could not be loaded.");
+    } finally {
+      setSeeding(false);
+    }
+  }
+
   const person = people.find((item) => item.id === selected);
   const needsMembership = error.includes("KES 299");
   const needsConversationPayment = error.includes("$5");
@@ -297,7 +322,19 @@ export default function InboxPage() {
                 <div className="chat-empty">{error || "No conversations yet."}<br />
                   {needsMembership && <CheckoutButton />}
                   {needsSignIn && <Link className="text-link" href="/">Sign in or create an account <ArrowUpRight size={14} /></Link>}
-                  {!error && <Link className="text-link" href="/discover">Meet the community <ArrowUpRight size={14} /></Link>}
+                  {!error && (
+                    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10, marginTop: 12 }}>
+                      <Link className="text-link" href="/discover">Meet the community <ArrowUpRight size={14} /></Link>
+                      <button
+                        type="button"
+                        className="button button-small button-dark"
+                        disabled={seeding}
+                        onClick={() => void loadDemoChats()}
+                      >
+                        {seeding ? "Loading sample chats…" : "Load sample test chats"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

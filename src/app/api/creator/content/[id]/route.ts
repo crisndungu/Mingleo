@@ -19,23 +19,20 @@ export async function PATCH(
     return NextResponse.json({ error: "Post not found." }, { status: 404 });
   }
 
-  const existing = db
-    .prepare(
-      `SELECT id, creator_id AS creatorId, title, preview, price_kes AS priceKes,
-              is_view_once AS isViewOnce, published
-       FROM creator_content WHERE id = ?`,
-    )
-    .get(contentId) as
-    | {
-        id: number;
-        creatorId: number;
-        title: string;
-        preview: string;
-        priceKes: number;
-        isViewOnce: number;
-        published: number;
-      }
-    | undefined;
+  const existing = await db.queryOne<{
+    id: number;
+    creatorId: number;
+    title: string;
+    preview: string;
+    priceKes: number;
+    isViewOnce: number;
+    published: number;
+  }>(
+    `SELECT id, creator_id AS "creatorId", title, preview, price_kes AS "priceKes",
+            is_view_once AS "isViewOnce", published
+     FROM creator_content WHERE id = ?`,
+    [contentId],
+  );
 
   if (!existing || existing.creatorId !== user.id) {
     return NextResponse.json({ error: "You can only edit your own posts." }, { status: 404 });
@@ -68,7 +65,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Price must be a whole number between KES 10 and KES 100,000." }, { status: 400 });
   }
   const isRegisteredEscort = Boolean(
-    db.prepare("SELECT 1 FROM creator_profiles WHERE user_id = ? AND escort_enabled = 1").get(user.id),
+    await db.queryOne("SELECT 1 FROM creator_profiles WHERE user_id = ? AND escort_enabled = 1", [user.id]),
   );
   if (!isRegisteredEscort && (containsPhoneNumber(title) || containsPhoneNumber(preview))) {
     return NextResponse.json(
@@ -77,11 +74,12 @@ export async function PATCH(
     );
   }
 
-  db.prepare(
+  await db.execute(
     `UPDATE creator_content
      SET title = ?, preview = ?, price_kes = ?, is_view_once = ?, published = ?
      WHERE id = ? AND creator_id = ?`,
-  ).run(title, preview, priceKes, isViewOnce, published, contentId, user.id);
+    [title, preview, priceKes, isViewOnce, published, contentId, user.id],
+  );
 
   return NextResponse.json({
     saved: true,
@@ -109,21 +107,21 @@ export async function DELETE(
     return NextResponse.json({ error: "Post not found." }, { status: 404 });
   }
 
-  const existing = db
-    .prepare("SELECT id, creator_id AS creatorId, storage_key AS storageKey FROM creator_content WHERE id = ?")
-    .get(contentId) as { id: number; creatorId: number; storageKey: string } | undefined;
+  const existing = await db.queryOne<{ id: number; creatorId: number; storageKey: string }>(
+    'SELECT id, creator_id AS "creatorId", storage_key AS "storageKey" FROM creator_content WHERE id = ?',
+    [contentId],
+  );
 
   if (!existing || existing.creatorId !== user.id) {
     return NextResponse.json({ error: "You can only delete your own posts." }, { status: 404 });
   }
 
-  const unlockCount = (
-    db
-      .prepare("SELECT COUNT(*) AS count FROM content_unlocks WHERE content_id = ?")
-      .get(contentId) as { count: number }
-  ).count;
+  const unlockCountRow = await db.queryOne<{ count: number | string }>(
+    "SELECT COUNT(*) AS count FROM content_unlocks WHERE content_id = ?",
+    [contentId],
+  );
 
-  if (unlockCount > 0) {
+  if (Number(unlockCountRow?.count ?? 0) > 0) {
     return NextResponse.json(
       {
         error:
@@ -133,13 +131,12 @@ export async function DELETE(
     );
   }
 
-  const paymentRefCount = (
-    db
-      .prepare("SELECT COUNT(*) AS count FROM payments WHERE content_id = ?")
-      .get(contentId) as { count: number }
-  ).count;
+  const paymentRefRow = await db.queryOne<{ count: number | string }>(
+    "SELECT COUNT(*) AS count FROM payments WHERE content_id = ?",
+    [contentId],
+  );
 
-  if (paymentRefCount > 0) {
+  if (Number(paymentRefRow?.count ?? 0) > 0) {
     return NextResponse.json(
       {
         error:
@@ -149,7 +146,7 @@ export async function DELETE(
     );
   }
 
-  db.prepare("DELETE FROM creator_content WHERE id = ? AND creator_id = ?").run(contentId, user.id);
+  await db.execute("DELETE FROM creator_content WHERE id = ? AND creator_id = ?", [contentId, user.id]);
 
   try {
     await removePrivateMedia(existing.storageKey);

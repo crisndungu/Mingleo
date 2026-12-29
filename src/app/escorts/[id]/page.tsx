@@ -27,23 +27,32 @@ export default async function EscortDetailPage({
   const escortId = Number(id);
   const user = await getCurrentUser();
   const profile = Number.isSafeInteger(escortId) && escortId > 0
-    ? db.prepare(
+    ? await db.queryOne<{
+        id: number;
+        name: string;
+        bio: string;
+        interests: string;
+        city: string;
+        profilePhotoKey: string | null;
+      }>(
         `SELECT u.id, u.display_name AS name, u.bio, u.interests, p.city,
-                p.profile_photo_key AS profilePhotoKey
+                p.profile_photo_key AS "profilePhotoKey"
          FROM creator_profiles p
          JOIN users u ON u.id = p.user_id
          JOIN payments fee ON fee.reference = p.escort_payment_reference AND fee.status = 'success'
          WHERE p.user_id = ? AND p.escort_enabled = 1
            AND p.verification_status = 'verified' AND p.profile_photo_key IS NOT NULL
            AND u.age_confirmed = 1 AND u.banned_at IS NULL`,
-      ).get(escortId) as
-        | { id: number; name: string; bio: string; interests: string; city: string; profilePhotoKey: string | null }
-        | undefined
+        [escortId],
+      )
     : undefined;
   const isUnlocked = user
-    ? Boolean(db.prepare(
-        "SELECT 1 FROM escort_unlocks WHERE escort_id = ? AND viewer_id = ?",
-      ).get(escortId, user.id))
+    ? Boolean(
+        await db.queryOne(
+          "SELECT 1 FROM escort_unlocks WHERE escort_id = ? AND viewer_id = ?",
+          [escortId, user.id],
+        ),
+      )
     : false;
   const initials = profile?.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
 

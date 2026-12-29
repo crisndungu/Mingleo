@@ -36,18 +36,18 @@ export async function POST(
     return NextResponse.json({ error: "Choose 'verified' or 'rejected'." }, { status: 400 });
   }
 
-  const profile = db
-    .prepare("SELECT user_id FROM creator_profiles WHERE user_id = ?")
-    .get(targetId);
+  const profile = await db.queryOne("SELECT user_id FROM creator_profiles WHERE user_id = ?", [targetId]);
 
   if (!profile) {
-    db.prepare(
-      "INSERT INTO creator_profiles (user_id, verification_status) VALUES (?, ?)",
-    ).run(targetId, status);
+    await db.execute("INSERT INTO creator_profiles (user_id, verification_status) VALUES (?, ?)", [
+      targetId,
+      status,
+    ]);
   } else {
-    db.prepare(
+    await db.execute(
       "UPDATE creator_profiles SET verification_status = ?, verification_job_id = NULL WHERE user_id = ?",
-    ).run(status, targetId);
+      [status, targetId],
+    );
   }
 
   return NextResponse.json({ updated: true, verificationStatus: status });

@@ -68,19 +68,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Consent, names, one selfie, and six to eight liveness frames are required." }, { status: 400 });
   }
 
-  const profile = db.prepare(
-    `SELECT p.profile_photo_key AS photoKey, p.escort_payment_reference AS feeReference
+  const profile = await db.queryOne<{ photoKey: string | null; feeReference: string | null }>(
+    `SELECT p.profile_photo_key AS "photoKey", p.escort_payment_reference AS "feeReference"
      FROM creator_profiles p
      WHERE p.user_id = ? AND p.escort_enabled = 1
        AND p.verification_status = 'pending' AND p.verification_reference = ?
        AND p.verification_job_id IS NULL`,
-  ).get(user.id, reference) as { photoKey: string | null; feeReference: string | null } | undefined;
+    [user.id, reference],
+  );
   if (!profile?.photoKey || !profile.feeReference) {
     return NextResponse.json({ error: "Start a new verification session from your profile settings." }, { status: 409 });
   }
-  const feePaid = db.prepare(
+  const feePaid = await db.queryOne(
     "SELECT 1 FROM payments WHERE reference = ? AND status = 'success'",
-  ).get(profile.feeReference);
+    [profile.feeReference],
+  );
   if (!feePaid) return NextResponse.json({ error: "The escort signup fee has not been confirmed." }, { status: 403 });
 
   const selfie = Buffer.from(await selfieFile.arrayBuffer());
@@ -104,24 +106,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Your encrypted profile photo could not be loaded." }, { status: 503 });
   }
 
-  const recordAttempt = db.transaction(() => {
-    const activeSession = db.prepare(
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const attemptError = await db.transaction(async (tx) => {
+    const activeSession = await tx.queryOne(
       `SELECT 1 FROM creator_profiles
        WHERE user_id = ? AND verification_reference = ?
          AND verification_status = 'pending' AND verification_job_id IS NULL`,
-    ).get(user.id, reference);
+      [user.id, reference],
+    );
     if (!activeSession) return "stale";
-    const recentAttempts = (db.prepare(
+    const recentAttemptsRow = await tx.queryOne<{ count: number | string }>(
       `SELECT COUNT(*) AS count FROM verification_attempts
-       WHERE user_id = ? AND created_at >= datetime('now', '-24 hours')`,
-    ).get(user.id) as { count: number }).count;
-    if (recentAttempts >= 5) return "limit";
-    const inserted = db.prepare(
-      "INSERT OR IGNORE INTO verification_attempts (user_id, reference) VALUES (?, ?)",
-    ).run(user.id, reference);
+       WHERE user_id = ? AND created_at >= ?`,
+      [user.id, dayAgo],
+    );
+    if (Number(recentAttemptsRow?.count ?? 0) >= 5) return "limit";
+    const inserted = await tx.execute(
+      "INSERT INTO verification_attempts (user_id, reference) VALUES (?, ?) ON CONFLICT DO NOTHING",
+      [user.id, reference],
+    );
     return inserted.changes === 1 ? null : "duplicate";
   });
-  const attemptError = recordAttempt();
   if (attemptError === "limit") {
     return NextResponse.json({ error: "For safety, try again tomorrow after too many recent verification attempts." }, { status: 429 });
   }
@@ -174,10 +179,11 @@ export async function POST(request: Request) {
     ) {
       throw new Error(`Smile ID did not accept the verification job (HTTP ${response.status}).`);
     }
-    const saved = db.prepare(
+    const saved = await db.execute(
       `UPDATE creator_profiles SET verification_job_id = ?
        WHERE user_id = ? AND verification_reference = ? AND verification_status = 'pending'`,
-    ).run(result.job_id, user.id, reference);
+      [result.job_id, user.id, reference],
+    );
     if (saved.changes !== 1) {
       return NextResponse.json({ error: "The verification session changed. Please start again." }, { status: 409 });
     }

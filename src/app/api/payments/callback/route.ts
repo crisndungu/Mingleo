@@ -11,13 +11,27 @@ export async function GET(request: Request) {
   const checkoutId = url.searchParams.get("checkout_id") ?? undefined;
   const signature = url.searchParams.get("signature") ?? undefined;
   const payment = reference
-    ? (db
-        .prepare("SELECT reference, purpose, conversation_id, target_user_id, content_id FROM payments WHERE reference = ?")
-        .get(reference) as { reference: string; purpose: string; conversation_id: number | null; target_user_id: number | null; content_id: number | null } | undefined)
+    ? await db.queryOne<{
+        reference: string;
+        purpose: string;
+        conversation_id: number | null;
+        target_user_id: number | null;
+        content_id: number | null;
+      }>(
+        "SELECT reference, purpose, conversation_id, target_user_id, content_id FROM payments WHERE reference = ?",
+        [reference],
+      )
     : invoiceId
-      ? (db
-          .prepare("SELECT reference, purpose, conversation_id, target_user_id, content_id FROM payments WHERE invoice_id = ?")
-          .get(invoiceId) as { reference: string; purpose: string; conversation_id: number | null; target_user_id: number | null; content_id: number | null } | undefined)
+      ? await db.queryOne<{
+          reference: string;
+          purpose: string;
+          conversation_id: number | null;
+          target_user_id: number | null;
+          content_id: number | null;
+        }>(
+          "SELECT reference, purpose, conversation_id, target_user_id, content_id FROM payments WHERE invoice_id = ?",
+          [invoiceId],
+        )
       : undefined;
   if (!payment || payment.reference.length > 100) {
     return NextResponse.redirect(new URL("/?payment=failed", url.origin));
@@ -25,9 +39,10 @@ export async function GET(request: Request) {
 
   const verified = await activateVerifiedPayment(payment.reference, { invoiceId, checkoutId, signature });
   if (verified && payment.purpose === "conversation" && payment.conversation_id !== null) {
-    const conversation = db
-      .prepare("SELECT companion_id FROM conversations WHERE id = ?")
-      .get(payment.conversation_id) as { companion_id: number } | undefined;
+    const conversation = await db.queryOne<{ companion_id: number }>(
+      "SELECT companion_id FROM conversations WHERE id = ?",
+      [payment.conversation_id],
+    );
     if (conversation) {
       return NextResponse.redirect(
         new URL(`/inbox?person=${conversation.companion_id}&payment=success`, url.origin),

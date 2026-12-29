@@ -17,7 +17,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const result = getDiscoverableCreatorById(Number(id));
+  const result = await getDiscoverableCreatorById(Number(id));
   if (!result) {
     return {
       title: "Creator Profile",
@@ -48,7 +48,7 @@ export default async function CreatorDetailPage({
 }) {
   const { id } = await params;
   const creatorId = Number(id);
-  const result = getDiscoverableCreatorById(creatorId);
+  const result = await getDiscoverableCreatorById(creatorId);
   if (!result) {
     notFound();
   }

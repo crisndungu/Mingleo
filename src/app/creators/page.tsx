@@ -30,7 +30,7 @@ export default async function CreatorsPage({
 }) {
   const user = await getCurrentUser();
   const { unlocked } = await searchParams;
-  const creators = getDiscoverableCreators();
+  const creators = await getDiscoverableCreators();
   const canUnlock = Boolean(user && user.age_confirmed && user.country === "KE");
 
   return (

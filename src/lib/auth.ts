@@ -75,15 +75,14 @@ export async function getCurrentUser(): Promise<User | null> {
   if (!Number.isInteger(session.sub) || session.exp <= Date.now() / 1000) return null;
 
   return (
-    (db
-      .prepare(
-        `SELECT id, email, display_name, country, role,
-                CASE WHEN role = 'companion' AND membership_active = 1
-                  AND membership_expires_at > CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS membership_active,
-                membership_expires_at, bio, interests, age_confirmed,
-                is_admin, banned_at, banned_reason
-         FROM users WHERE id = ? AND banned_at IS NULL`,
-      )
-      .get(session.sub) as User | undefined) ?? null
+    (await db.queryOne<User>(
+      `SELECT id, email, display_name, country, role,
+              CASE WHEN role = 'companion' AND membership_active = 1
+                AND membership_expires_at > CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS membership_active,
+              membership_expires_at, bio, interests, age_confirmed,
+              is_admin, banned_at, banned_reason
+       FROM users WHERE id = ? AND banned_at IS NULL`,
+      [session.sub],
+    )) ?? null
   );
 }

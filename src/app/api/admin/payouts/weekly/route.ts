@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Provide a valid USD-to-KES rate." }, { status: 400 });
   }
 
-  const recipients = db.prepare(
+  const recipients = await db.queryAll<Recipient>(
     `SELECT DISTINCT r.user_id, r.account_ciphertext
      FROM payout_recipients r
      JOIN users u ON u.id = r.user_id
@@ -93,13 +93,13 @@ export async function POST(request: Request) {
              )
          )
        )`,
-  ).all() as Recipient[];
+  );
 
   const batches: { userId: number; reference: string; status: string }[] = [];
   for (const recipient of recipients) {
     const reference = `mingleo_${randomUUID().replaceAll("-", "")}`;
-    const reserveBatch = db.transaction(() => {
-      const earnings = db.prepare(
+    const reserved = await db.transaction(async (tx) => {
+      const earnings = await tx.queryAll<Earning>(
         `SELECT e.id, e.amount, e.currency
          FROM earnings e
          WHERE e.companion_id = ? AND e.currency IN ('USD', 'KES') AND e.status = 'pending'
@@ -108,8 +108,9 @@ export async function POST(request: Request) {
              JOIN payout_batches b ON b.id = i.payout_batch_id
              WHERE i.earning_id = e.id AND b.status IN ('processing', 'pending', 'success')
            )`,
-      ).all(recipient.user_id) as Earning[];
-      const creatorEarnings = db.prepare(
+        [recipient.user_id],
+      );
+      const creatorEarnings = await tx.queryAll<CreatorEarning>(
         `SELECT e.id, e.amount
          FROM creator_earnings e
          WHERE e.creator_id = ? AND e.currency = 'KES' AND e.status = 'pending'
@@ -118,7 +119,8 @@ export async function POST(request: Request) {
              JOIN payout_batches b ON b.id = i.payout_batch_id
              WHERE i.creator_earning_id = e.id AND b.status IN ('processing', 'pending', 'success')
            )`,
-      ).all(recipient.user_id) as CreatorEarning[];
+        [recipient.user_id],
+      );
       if (!earnings.length && !creatorEarnings.length) return null;
       const usdCents = earnings
         .filter((earning) => earning.currency === "USD")
@@ -132,20 +134,26 @@ export async function POST(request: Request) {
       if (!Number.isSafeInteger(amountKes)) {
         throw new Error(`Calculated payout amount is invalid for companion ${recipient.user_id}.`);
       }
-      const inserted = db.prepare(
+      const inserted = await tx.execute(
         `INSERT INTO payout_batches
          (user_id, reference, recipient_code, amount, currency, usd_cents, fx_rate, status)
-         VALUES (?, ?, 'intasend-mpesa', ?, 'KES', ?, ?, 'processing')`,
-      ).run(recipient.user_id, reference, amountKes, usdCents, rate);
-      const insertItem = db.prepare("INSERT INTO payout_items (payout_batch_id, earning_id) VALUES (?, ?)");
-      for (const earning of earnings) insertItem.run(inserted.lastInsertRowid, earning.id);
-      const insertCreatorItem = db.prepare(
-        "INSERT INTO creator_payout_items (payout_batch_id, creator_earning_id) VALUES (?, ?)",
+         VALUES (?, ?, 'intasend-mpesa', ?, 'KES', ?, ?, 'processing') RETURNING id`,
+        [recipient.user_id, reference, amountKes, usdCents, rate],
       );
-      for (const earning of creatorEarnings) insertCreatorItem.run(inserted.lastInsertRowid, earning.id);
+      for (const earning of earnings) {
+        await tx.execute("INSERT INTO payout_items (payout_batch_id, earning_id) VALUES (?, ?)", [
+          inserted.lastInsertRowid,
+          earning.id,
+        ]);
+      }
+      for (const earning of creatorEarnings) {
+        await tx.execute(
+          "INSERT INTO creator_payout_items (payout_batch_id, creator_earning_id) VALUES (?, ?)",
+          [inserted.lastInsertRowid, earning.id],
+        );
+      }
       return { amountKes };
     });
-    const reserved = reserveBatch();
     if (!reserved) continue;
 
     try {
@@ -162,18 +170,20 @@ export async function POST(request: Request) {
         }],
       }, { secret: true });
       if (payout.status?.toUpperCase() === "FAILED" || payout.status?.toUpperCase() === "ERROR") {
-        db.prepare(
+        await db.execute(
           "UPDATE payout_batches SET status = 'failed', updated_at = CURRENT_TIMESTAMP WHERE reference = ?",
-        ).run(reference);
+          [reference],
+        );
         batches.push({ userId: recipient.user_id, reference, status: "failed" });
         continue;
       }
       const transferCode = payout.tracking_id ?? payout.transaction_id ?? payout.id ?? reference;
-      db.prepare(
+      await db.execute(
         `UPDATE payout_batches
          SET status = 'pending', transfer_code = ?, updated_at = CURRENT_TIMESTAMP
          WHERE reference = ? AND status = 'processing'`,
-      ).run(transferCode, reference);
+        [transferCode, reference],
+      );
       batches.push({ userId: recipient.user_id, reference, status: "pending" });
     } catch (error) {
       console.error(`IntaSend payout ${reference} could not be confirmed.`, error);

@@ -13,16 +13,14 @@ export async function GET() {
   ) {
     return NextResponse.json({ error: "Companion discovery is not available for this account." }, { status: 403 });
   }
-  const rows = db
-    .prepare(
-      `SELECT id, display_name AS name, country, bio, interests
-       FROM users
-       WHERE role = 'companion' AND membership_active = 1
-         AND membership_expires_at > CURRENT_TIMESTAMP
-         AND banned_at IS NULL
-       ORDER BY created_at DESC`,
-    )
-    .all() as { id: number; name: string; country: string; bio: string; interests: string }[];
+  const rows = await db.queryAll<{ id: number; name: string; country: string; bio: string; interests: string }>(
+    `SELECT id, display_name AS name, country, bio, interests
+     FROM users
+     WHERE role = 'companion' AND membership_active = 1
+       AND membership_expires_at > CURRENT_TIMESTAMP
+       AND banned_at IS NULL
+     ORDER BY created_at DESC`,
+  );
   return NextResponse.json({
     companions: rows.map((person) => ({
       ...person,

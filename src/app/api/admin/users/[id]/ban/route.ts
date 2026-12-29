@@ -37,21 +37,22 @@ export async function POST(
   const action = body.action === "unban" ? "unban" : "ban";
   const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 300) : "";
 
-  const target = db.prepare("SELECT id, is_admin FROM users WHERE id = ?").get(targetId) as
-    | { id: number; is_admin: number }
-    | undefined;
+  const target = await db.queryOne<{ id: number; is_admin: number }>(
+    "SELECT id, is_admin FROM users WHERE id = ?",
+    [targetId],
+  );
   if (!target) {
     return NextResponse.json({ error: "User not found." }, { status: 404 });
   }
 
   if (action === "ban") {
-    db.prepare("UPDATE users SET banned_at = CURRENT_TIMESTAMP, banned_reason = ? WHERE id = ?").run(
+    await db.execute("UPDATE users SET banned_at = CURRENT_TIMESTAMP, banned_reason = ? WHERE id = ?", [
       reason || "Banned by administrator",
       targetId,
-    );
+    ]);
     return NextResponse.json({ banned: true });
   }
 
-  db.prepare("UPDATE users SET banned_at = NULL, banned_reason = NULL WHERE id = ?").run(targetId);
+  await db.execute("UPDATE users SET banned_at = NULL, banned_reason = NULL WHERE id = ?", [targetId]);
   return NextResponse.json({ banned: false });
 }

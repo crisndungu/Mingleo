@@ -14,6 +14,9 @@ export async function POST(request: Request) {
   if (!countries.some((item) => item.code === country)) {
     return NextResponse.json({ error: "Choose a supported country." }, { status: 400 });
   }
-  db.prepare("INSERT OR IGNORE INTO waitlist (email, country) VALUES (?, ?)").run(email, country);
+  await db.execute(
+    "INSERT INTO waitlist (email, country) VALUES (?, ?) ON CONFLICT DO NOTHING",
+    [email, country],
+  );
   return NextResponse.json({ ok: true });
 }

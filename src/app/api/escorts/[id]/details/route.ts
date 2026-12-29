@@ -21,7 +21,7 @@ export async function GET(
   if (!Number.isSafeInteger(escortId) || escortId < 1 || escortId === user.id) {
     return NextResponse.json({ error: "This profile is not available." }, { status: 404 });
   }
-  const escort = db.prepare(
+  const escort = await db.queryOne<{ escort_contact_ciphertext: string | null }>(
     `SELECT p.escort_contact_ciphertext
      FROM creator_profiles p
      JOIN users u ON u.id = p.user_id
@@ -29,13 +29,15 @@ export async function GET(
      WHERE p.user_id = ? AND p.escort_enabled = 1
        AND p.verification_status = 'verified' AND p.profile_photo_key IS NOT NULL
        AND u.age_confirmed = 1 AND u.banned_at IS NULL`,
-  ).get(escortId) as { escort_contact_ciphertext: string | null } | undefined;
+    [escortId],
+  );
   if (!escort?.escort_contact_ciphertext) {
     return NextResponse.json({ error: "This verified profile is not available." }, { status: 404 });
   }
-  const unlock = db.prepare(
+  const unlock = await db.queryOne(
     "SELECT 1 FROM escort_unlocks WHERE escort_id = ? AND viewer_id = ?",
-  ).get(escortId, user.id);
+    [escortId, user.id],
+  );
   if (!unlock) {
     return NextResponse.json({ error: "Pay KES 300 to reveal this profile’s private details." }, { status: 402 });
   }

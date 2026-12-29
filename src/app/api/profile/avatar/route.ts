@@ -55,14 +55,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Upload a valid JPEG, PNG, or WebP image." }, { status: 400 });
   }
 
-  const previous = db
-    .prepare("SELECT avatar_key AS avatarKey FROM users WHERE id = ?")
-    .get(user.id) as { avatarKey: string | null } | undefined;
+  const previous = await db.queryOne<{ avatarKey: string | null }>(
+    'SELECT avatar_key AS "avatarKey" FROM users WHERE id = ?',
+    [user.id],
+  );
 
   const newKey = `${randomUUID()}.${extension}`;
   try {
     await saveAvatar(newKey, bytes);
-    db.prepare("UPDATE users SET avatar_key = ? WHERE id = ?").run(newKey, user.id);
+    await db.execute("UPDATE users SET avatar_key = ? WHERE id = ?", [newKey, user.id]);
   } catch (error) {
     try {
       await removeAvatar(newKey);
@@ -88,11 +89,12 @@ export async function DELETE() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to remove your profile photo." }, { status: 401 });
 
-  const previous = db
-    .prepare("SELECT avatar_key AS avatarKey FROM users WHERE id = ?")
-    .get(user.id) as { avatarKey: string | null } | undefined;
+  const previous = await db.queryOne<{ avatarKey: string | null }>(
+    'SELECT avatar_key AS "avatarKey" FROM users WHERE id = ?',
+    [user.id],
+  );
 
-  db.prepare("UPDATE users SET avatar_key = NULL WHERE id = ?").run(user.id);
+  await db.execute("UPDATE users SET avatar_key = NULL WHERE id = ?", [user.id]);
   if (previous?.avatarKey) {
     try {
       await removeAvatar(previous.avatarKey);

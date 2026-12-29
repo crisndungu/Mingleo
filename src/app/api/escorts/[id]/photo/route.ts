@@ -19,14 +19,15 @@ export async function GET(
   if (!Number.isSafeInteger(escortId) || escortId < 1) {
     return NextResponse.json({ error: "This profile photo is not available." }, { status: 404 });
   }
-  const profile = db.prepare(
-    `SELECT p.profile_photo_key AS photoKey
+  const profile = await db.queryOne<{ photoKey: string | null }>(
+    `SELECT p.profile_photo_key AS "photoKey"
      FROM creator_profiles p
      JOIN users u ON u.id = p.user_id
      JOIN payments fee ON fee.reference = p.escort_payment_reference AND fee.status = 'success'
      WHERE p.user_id = ? AND p.escort_enabled = 1
        AND p.verification_status = 'verified' AND u.age_confirmed = 1 AND u.banned_at IS NULL`,
-  ).get(escortId) as { photoKey: string | null } | undefined;
+    [escortId],
+  );
   if (!profile?.photoKey) {
     return NextResponse.json({ error: "This verified profile photo is not available." }, { status: 404 });
   }

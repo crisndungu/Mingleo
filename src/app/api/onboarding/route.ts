@@ -25,10 +25,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Choose one of the welcome options." }, { status: 400 });
   }
 
-  db.prepare(
+  await db.execute(
     `INSERT INTO onboarding_responses (user_id, goal)
      VALUES (?, ?)
      ON CONFLICT(user_id) DO UPDATE SET goal = excluded.goal, created_at = CURRENT_TIMESTAMP`,
-  ).run(user.id, goal);
+    [user.id, goal],
+  );
   return NextResponse.json({ saved: true });
 }

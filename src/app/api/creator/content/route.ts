@@ -41,25 +41,26 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Creator content is currently available in Kenya." }, { status: 403 });
   }
   const rows = mine
-    ? db.prepare(
-        `SELECT c.id, c.creator_id AS creatorId, u.display_name AS creatorName,
-                c.title, c.preview, c.price_kes AS priceKes, c.media_type AS mediaType,
-                c.is_view_once AS isViewOnce, c.published AS published,
-                c.created_at AS createdAt,
-                (SELECT COUNT(*) FROM content_unlocks x2 WHERE x2.content_id = c.id) AS unlockCount,
-                1 AS isOwner
+    ? await db.queryAll(
+        `SELECT c.id, c.creator_id AS "creatorId", u.display_name AS "creatorName",
+                c.title, c.preview, c.price_kes AS "priceKes", c.media_type AS "mediaType",
+                c.is_view_once AS "isViewOnce", c.published AS published,
+                c.created_at AS "createdAt",
+                (SELECT COUNT(*) FROM content_unlocks x2 WHERE x2.content_id = c.id) AS "unlockCount",
+                1 AS "isOwner"
          FROM creator_content c
          JOIN users u ON u.id = c.creator_id
          WHERE c.creator_id = ?
          ORDER BY c.created_at DESC, c.id DESC`,
-      ).all(user.id)
+        [user.id],
+      )
     : filterCreatorId !== null
-      ? db.prepare(
-          `SELECT c.id, c.creator_id AS creatorId, u.display_name AS creatorName,
-                  c.title, c.preview, c.price_kes AS priceKes, c.media_type AS mediaType,
-                  c.is_view_once AS isViewOnce, c.published AS published,
-                  c.created_at AS createdAt, x.id AS unlockId, x.viewed_at AS viewedAt,
-                  CASE WHEN c.creator_id = ? THEN 1 ELSE 0 END AS isOwner
+      ? await db.queryAll(
+          `SELECT c.id, c.creator_id AS "creatorId", u.display_name AS "creatorName",
+                  c.title, c.preview, c.price_kes AS "priceKes", c.media_type AS "mediaType",
+                  c.is_view_once AS "isViewOnce", c.published AS published,
+                  c.created_at AS "createdAt", x.id AS "unlockId", x.viewed_at AS "viewedAt",
+                  CASE WHEN c.creator_id = ? THEN 1 ELSE 0 END AS "isOwner"
            FROM creator_content c
            JOIN users u ON u.id = c.creator_id
            JOIN creator_profiles p ON p.user_id = c.creator_id
@@ -68,13 +69,14 @@ export async function GET(request: Request) {
              AND u.age_confirmed = 1
              AND c.creator_id = ?
            ORDER BY c.created_at DESC, c.id DESC`,
-        ).all(user.id, user.id, filterCreatorId)
-      : db.prepare(
-          `SELECT c.id, c.creator_id AS creatorId, u.display_name AS creatorName,
-                  c.title, c.preview, c.price_kes AS priceKes, c.media_type AS mediaType,
-                  c.is_view_once AS isViewOnce, c.published AS published,
-                  c.created_at AS createdAt, x.id AS unlockId, x.viewed_at AS viewedAt,
-                  CASE WHEN c.creator_id = ? THEN 1 ELSE 0 END AS isOwner
+          [user.id, user.id, filterCreatorId],
+        )
+      : await db.queryAll(
+          `SELECT c.id, c.creator_id AS "creatorId", u.display_name AS "creatorName",
+                  c.title, c.preview, c.price_kes AS "priceKes", c.media_type AS "mediaType",
+                  c.is_view_once AS "isViewOnce", c.published AS published,
+                  c.created_at AS "createdAt", x.id AS "unlockId", x.viewed_at AS "viewedAt",
+                  CASE WHEN c.creator_id = ? THEN 1 ELSE 0 END AS "isOwner"
            FROM creator_content c
            JOIN users u ON u.id = c.creator_id
            JOIN creator_profiles p ON p.user_id = c.creator_id
@@ -83,7 +85,8 @@ export async function GET(request: Request) {
              AND u.age_confirmed = 1
              AND c.creator_id != ?
            ORDER BY c.created_at DESC, c.id DESC`,
-        ).all(user.id, user.id, user.id);
+          [user.id, user.id, user.id],
+        );
   return NextResponse.json({ content: rows });
 }
 
@@ -95,10 +98,15 @@ export async function POST(request: Request) {
   if (user.country !== "KE") {
     return NextResponse.json({ error: "Creator content is currently available in Kenya." }, { status: 403 });
   }
-  const profile = db.prepare(
+  const profile = await db.queryOne<{
+    creator_enabled: number;
+    escort_enabled: number;
+    creator_price_kes: number | null;
+  }>(
     `SELECT creator_enabled, escort_enabled, creator_price_kes
      FROM creator_profiles WHERE user_id = ?`,
-  ).get(user.id) as { creator_enabled: number; escort_enabled: number; creator_price_kes: number | null } | undefined;
+    [user.id],
+  );
   if (!profile?.creator_enabled) {
     return NextResponse.json({ error: "Enable your creator profile first." }, { status: 403 });
   }
@@ -154,11 +162,12 @@ export async function POST(request: Request) {
   }
   try {
     await savePrivateMedia(storageKey, encryptedMedia);
-    const result = db.prepare(
+    const result = await db.execute(
       `INSERT INTO creator_content
        (creator_id, title, preview, price_kes, storage_key, media_type, is_view_once, published)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(user.id, title, preview, priceKes, storageKey, file.type, isViewOnce, published);
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      [user.id, title, preview, priceKes, storageKey, file.type, isViewOnce, published],
+    );
     return NextResponse.json({ id: Number(result.lastInsertRowid), published: Boolean(published) }, { status: 201 });
   } catch (error) {
     try {
