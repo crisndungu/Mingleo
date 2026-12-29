@@ -175,11 +175,11 @@ export default function CreatorProfileForm() {
             <ShieldCheck size={17} />
             <p>
               {profile?.verificationStatus === "verified"
-                ? "Your listing is verified."
+                ? "Your listing is verified by Mingleo."
                 : profile?.escortFeePaid
-                  ? "Your listing stays private until Smile ID confirms the portrait-to-live-selfie and liveness check."
-                  : "After the signup fee, Smile ID will compare your profile portrait with a live selfie and liveness capture."}
-              {" "}The profile portrait is encrypted at rest; Mingleo does not retain live camera frames.
+                  ? "Your listing stays private until a Mingleo admin reviews and approves your verification portrait."
+                  : "After the signup fee, upload your portrait for Mingleo admin verification."}
+              {" "}The profile portrait is stored encrypted at rest.
             </p>
           </div>
         )}

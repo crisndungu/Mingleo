@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Ban, CheckCircle2, Eye, ShieldAlert, UserCheck } from "lucide-react";
+import { Ban, CheckCircle2, Eye, ShieldAlert, ShieldCheck, ShieldX, UserCheck } from "lucide-react";
 import VerifiedBadge from "@/components/VerifiedBadge";
 
 type AdminReport = {
@@ -38,6 +38,7 @@ type AdminUser = {
   creatorEnabled: number;
   escortEnabled: number;
   verificationStatus: string;
+  hasProfilePhoto: number;
   postCount: number;
   reportCount: number;
 };
@@ -47,7 +48,7 @@ export default function AdminConsole() {
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<"all" | "creator" | "escort" | "companion" | "banned">("all");
+  const [roleFilter, setRoleFilter] = useState<"all" | "pending_verification" | "creator" | "escort" | "companion" | "banned">("all");
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [evidenceUrl, setEvidenceUrl] = useState<string | null>(null);
@@ -138,9 +139,35 @@ export default function AdminConsole() {
     }
   }
 
+  async function handleVerify(target: AdminUser, status: "verified" | "rejected") {
+    setError("");
+    setNotice("");
+    setBusyKey(`verify-${target.id}`);
+    try {
+      const response = await fetch(`/api/admin/users/${target.id}/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Verification could not be updated.");
+      await loadOverview();
+      setNotice(
+        status === "verified"
+          ? `${target.displayName} is now verified with an orange tick.`
+          : `${target.displayName} verification was rejected/revoked.`,
+      );
+    } catch (verifyError) {
+      setError(verifyError instanceof Error ? verifyError.message : "Verification could not be updated.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   if (loading) return <p className="loading-note">Loading moderation console…</p>;
 
   const openCount = reports.filter((report) => report.status === "open").length;
+  const pendingVerificationCount = users.filter((item) => item.verificationStatus === "pending").length;
   const bannedCount = users.filter((item) => Boolean(item.bannedAt)).length;
 
   const filteredUsers = users.filter((item) => {
@@ -151,6 +178,7 @@ export default function AdminConsole() {
       item.email.toLowerCase().includes(q) ||
       item.country.toLowerCase().includes(q);
     if (!matchesSearch) return false;
+    if (roleFilter === "pending_verification") return item.verificationStatus === "pending";
     if (roleFilter === "creator") return item.creatorEnabled === 1;
     if (roleFilter === "escort") return item.escortEnabled === 1;
     if (roleFilter === "companion") return item.role === "companion";
@@ -166,8 +194,8 @@ export default function AdminConsole() {
           <strong>{openCount}</strong>
         </div>
         <div className="admin-stat-card">
-          <span>Total accounts</span>
-          <strong>{users.length}</strong>
+          <span>Pending verification</span>
+          <strong>{pendingVerificationCount}</strong>
         </div>
         <div className="admin-stat-card">
           <span>Banned accounts</span>
@@ -275,6 +303,7 @@ export default function AdminConsole() {
               aria-label="Filter users"
             >
               <option value="all">All accounts</option>
+              <option value="pending_verification">Pending verification ({pendingVerificationCount})</option>
               <option value="creator">Creators</option>
               <option value="escort">Escorts</option>
               <option value="companion">Companions</option>
@@ -307,6 +336,44 @@ export default function AdminConsole() {
                     <p className="form-error">Suspension note: {item.bannedReason}</p>
                   )}
                   <div className="studio-card-actions">
+                    {item.hasProfilePhoto === 1 && (
+                      <button
+                        type="button"
+                        className="profile-chip-btn"
+                        onClick={() => setEvidenceUrl(`/api/admin/users/${item.id}/verification-photo`)}
+                      >
+                        <Eye size={13} /> View verification photo
+                      </button>
+                    )}
+                    {item.verificationStatus !== "verified" ? (
+                      <button
+                        type="button"
+                        className="profile-chip-btn"
+                        disabled={busyKey === `verify-${item.id}`}
+                        onClick={() => void handleVerify(item, "verified")}
+                      >
+                        <ShieldCheck size={13} /> Approve (orange tick)
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="profile-chip-btn"
+                        disabled={busyKey === `verify-${item.id}`}
+                        onClick={() => void handleVerify(item, "rejected")}
+                      >
+                        <ShieldX size={13} /> Revoke tick
+                      </button>
+                    )}
+                    {item.verificationStatus === "pending" && (
+                      <button
+                        type="button"
+                        className="profile-chip-btn profile-chip-danger"
+                        disabled={busyKey === `verify-${item.id}`}
+                        onClick={() => void handleVerify(item, "rejected")}
+                      >
+                        <ShieldX size={13} /> Reject
+                      </button>
+                    )}
                     {item.isAdmin !== 1 && (
                       <button
                         type="button"

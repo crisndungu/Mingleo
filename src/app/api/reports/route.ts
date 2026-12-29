@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { maximumAvatarBytes, removeReportEvidence, saveReportEvidence } from "@/lib/private-media";
 import { detectImageExtension } from "@/lib/safety";
 import db from "@/lib/db";
@@ -22,6 +23,10 @@ const maximumRequestBytes = maximumAvatarBytes + 1024 * 1024;
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to submit a report." }, { status: 401 });
+
+  if (!checkRateLimit(`report:${user.id}`, 10, 60 * 60 * 1000)) {
+    return NextResponse.json({ error: "You have submitted too many reports recently. Please wait before submitting another." }, { status: 429 });
+  }
 
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (contentLength > maximumRequestBytes) {

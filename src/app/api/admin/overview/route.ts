@@ -55,6 +55,7 @@ export async function GET() {
         COALESCE(p.creator_enabled, 0) AS creatorEnabled,
         COALESCE(p.escort_enabled, 0) AS escortEnabled,
         COALESCE(p.verification_status, 'not_started') AS verificationStatus,
+        CASE WHEN p.profile_photo_key IS NOT NULL THEN 1 ELSE 0 END AS hasProfilePhoto,
         (SELECT COUNT(*) FROM creator_content c WHERE c.creator_id = u.id) AS postCount,
         (SELECT COUNT(*) FROM reports r WHERE r.reported_user_id = u.id) AS reportCount
       FROM users u

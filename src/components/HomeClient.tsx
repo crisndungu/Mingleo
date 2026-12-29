@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { companions, countries, openCountries, type CountryCode, type MemberRole } from "@/lib/data";
+import MingleoLogo from "@/components/MingleoLogo";
 import VerifiedBadge from "@/components/VerifiedBadge";
 
 export type PublicCreatorCard = {
@@ -155,9 +156,20 @@ export default function HomeClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = (await response.json()) as { error?: string };
+      const rawText = await response.text();
+      let data: { error?: string } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as { error?: string }) : {};
+      } catch {
+        data = {};
+      }
       if (!response.ok) {
-        setAuthError(data.error ?? "We couldn’t save that. Please try again.");
+        setAuthError(
+          data.error ??
+            (response.status >= 500
+              ? "Server error while creating or signing into your account. Please try again shortly."
+              : "We couldn’t save that. Please try again."),
+        );
         return;
       }
       const me = await fetch("/api/auth/me");
@@ -236,10 +248,7 @@ export default function HomeClient({
       </div>
 
       <header className="site-header">
-        <Link href="/" className="wordmark" aria-label="Mingleo home">
-          <span className="wordmark-mark"><MessageCircle size={19} strokeWidth={2.4} /></span>
-          mingleo<span className="wordmark-period">.</span>
-        </Link>
+        <MingleoLogo />
         <nav
           id="main-navigation"
           className={`main-nav ${menuOpen ? "nav-open" : ""}`}
@@ -647,7 +656,7 @@ export default function HomeClient({
 
       <footer className="site-footer">
         <div className="footer-top">
-          <Link href="/" className="wordmark wordmark-footer"><span className="wordmark-mark"><MessageCircle size={19} /></span>mingleo<span className="wordmark-period">.</span></Link>
+          <MingleoLogo footer />
           <span className="footer-tagline">A little more together.</span>
           <div className="footer-links">
             <Link href="/discover">Discover</Link>

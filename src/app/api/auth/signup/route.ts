@@ -1,12 +1,31 @@
 import { NextResponse } from "next/server";
 import { countries } from "@/lib/data";
 import { hashPassword, setSession } from "@/lib/auth";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const body = (await request.json()) as Record<string, unknown>;
+  const ip = getClientIp(request);
+  if (!checkRateLimit(`signup:${ip}`, 15, 60 * 60 * 1000)) {
+    return NextResponse.json(
+      { error: "Too many signup attempts from this connection. Please try again later." },
+      { status: 429 },
+    );
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed: unknown = await request.json();
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return NextResponse.json({ error: "Invalid signup request." }, { status: 400 });
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Invalid signup request." }, { status: 400 });
+  }
+
   const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";

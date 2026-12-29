@@ -820,6 +820,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-height: 36px;
   padding: 6px 11px;
   border: 1px solid #dcd6ca;
   border-radius: 3px;
@@ -1066,11 +1067,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .admin-report-parties { margin: 0; color: #54584e; font-size: 12.5px; line-height: 1.55; }
 .admin-report-details { margin: 0; padding: 10px 12px; background: #fbf8f1; border-left: 2px solid var(--coral); color: #3c4239; font-size: 13px; line-height: 1.6; }
 .admin-filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-.admin-filters input { flex: 1; min-width: 220px; min-height: 40px; padding: 0 12px; border: 1px solid #ddd8cd; background: #fffdf8; font-size: 13px; }
-.admin-filters select { min-height: 40px; padding: 0 12px; border: 1px solid #ddd8cd; background: #fffdf8; font-size: 13px; }
+.admin-filters input { flex: 1; min-width: 0; width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid #ddd8cd; background: #fffdf8; font-size: 13px; }
+.admin-filters select { min-height: 42px; padding: 0 12px; border: 1px solid #ddd8cd; background: #fffdf8; font-size: 13px; }
 
 @media (max-width: 680px) {
   .admin-stats { grid-template-columns: 1fr; }
+  .admin-filters { flex-direction: column; }
+  .admin-filters select { width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -154,6 +154,12 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS reports_status_created ON reports(status, created_at DESC);
 
+  CREATE TABLE IF NOT EXISTS rate_limits (
+    bucket TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS rate_limits_bucket_time ON rate_limits(bucket, created_at);
+
 `);
 
 const conversationDefinition = db

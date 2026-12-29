@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, LogOut } from "lucide-react";
+import MingleoLogo from "@/components/MingleoLogo";
 
 export default function ProductHeader() {
   const router = useRouter();
@@ -24,9 +25,7 @@ export default function ProductHeader() {
 
   return (
     <header className="product-header">
-      <Link href="/" className="wordmark">
-        <span className="wordmark-mark">M</span>mingleo<span className="wordmark-period">.</span>
-      </Link>
+      <MingleoLogo />
       <nav className="product-header-actions" aria-label="Account navigation">
         <Link href="/discover"><ArrowLeft size={14} /> Discover</Link>
         <Link href="/creators">Creators</Link>

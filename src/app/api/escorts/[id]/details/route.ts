@@ -28,7 +28,7 @@ export async function GET(
      JOIN payments fee ON fee.reference = p.escort_payment_reference AND fee.status = 'success'
      WHERE p.user_id = ? AND p.escort_enabled = 1
        AND p.verification_status = 'verified' AND p.profile_photo_key IS NOT NULL
-       AND u.age_confirmed = 1`,
+       AND u.age_confirmed = 1 AND u.banned_at IS NULL`,
   ).get(escortId) as { escort_contact_ciphertext: string | null } | undefined;
   if (!escort?.escort_contact_ciphertext) {
     return NextResponse.json({ error: "This verified profile is not available." }, { status: 404 });
