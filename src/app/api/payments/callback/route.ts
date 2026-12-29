@@ -1,0 +1,48 @@
+import { NextResponse } from "next/server";
+import { activateVerifiedPayment } from "@/lib/payments";
+import db from "@/lib/db";
+
+export const runtime = "nodejs";
+
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const reference = url.searchParams.get("reference") ?? url.searchParams.get("api_ref");
+  const invoiceId = url.searchParams.get("invoice_id") ?? undefined;
+  const checkoutId = url.searchParams.get("checkout_id") ?? undefined;
+  const signature = url.searchParams.get("signature") ?? undefined;
+  const payment = reference
+    ? (db
+        .prepare("SELECT reference, purpose, conversation_id, target_user_id, content_id FROM payments WHERE reference = ?")
+        .get(reference) as { reference: string; purpose: string; conversation_id: number | null; target_user_id: number | null; content_id: number | null } | undefined)
+    : invoiceId
+      ? (db
+          .prepare("SELECT reference, purpose, conversation_id, target_user_id, content_id FROM payments WHERE invoice_id = ?")
+          .get(invoiceId) as { reference: string; purpose: string; conversation_id: number | null; target_user_id: number | null; content_id: number | null } | undefined)
+      : undefined;
+  if (!payment || payment.reference.length > 100) {
+    return NextResponse.redirect(new URL("/?payment=failed", url.origin));
+  }
+
+  const verified = await activateVerifiedPayment(payment.reference, { invoiceId, checkoutId, signature });
+  if (verified && payment.purpose === "conversation" && payment.conversation_id !== null) {
+    const conversation = db
+      .prepare("SELECT companion_id FROM conversations WHERE id = ?")
+      .get(payment.conversation_id) as { companion_id: number } | undefined;
+    if (conversation) {
+      return NextResponse.redirect(
+        new URL(`/inbox?person=${conversation.companion_id}&payment=success`, url.origin),
+      );
+    }
+  }
+  if (verified && payment.purpose === "escort_unlock" && payment.target_user_id !== null) {
+    return NextResponse.redirect(
+      new URL(`/escorts/${payment.target_user_id}?unlocked=1`, url.origin),
+    );
+  }
+  if (verified && payment.purpose === "creator_content" && payment.content_id !== null) {
+    return NextResponse.redirect(new URL("/creators?unlocked=1", url.origin));
+  }
+  return NextResponse.redirect(
+    new URL(verified ? "/dashboard?payment=success" : "/?payment=failed", url.origin),
+  );
+}
