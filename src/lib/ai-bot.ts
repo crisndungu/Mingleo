@@ -295,11 +295,55 @@ export function getActiveBotProvider(): string {
   return "builtin";
 }
 
+let cachedGroqModels: { fetchedAt: number; models: string[] } | null = null;
+
+async function getGroqCandidateModels(groqKey: string): Promise<string[]> {
+  const preferred = [
+    cleanEnv(process.env.GROQ_BOT_MODEL),
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+    "meta-llama/llama-4-scout-17b-16e-instruct",
+    "meta-llama/llama-4-maverick-17b-128e-instruct",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3-32b",
+  ].filter((m): m is string => Boolean(m));
+
+  const now = Date.now();
+  if (!cachedGroqModels || now - cachedGroqModels.fetchedAt > 10 * 60 * 1000) {
+    try {
+      const res = await fetch("https://api.groq.com/openai/v1/models", {
+        headers: { Authorization: `Bearer ${groqKey}` },
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { data?: { id?: string; active?: boolean }[] };
+        const discovered = (data.data ?? [])
+          .filter((m) => m.id && m.active !== false)
+          .map((m) => m.id as string)
+          .filter((id) => !/(whisper|guard|tts|orpheus|safeguard|embed)/i.test(id));
+        cachedGroqModels = { fetchedAt: now, models: discovered };
+      }
+    } catch {
+      // keep preferred list
+    }
+  }
+
+  const discovered = cachedGroqModels?.models ?? [];
+  if (discovered.length === 0) return preferred;
+
+  // Prefer models that are actually enabled on this Groq key, then any remaining discovered chat models
+  const enabledPreferred = preferred.filter((m) => discovered.includes(m));
+  const others = discovered.filter((m) => !enabledPreferred.includes(m));
+  return [...enabledPreferred, ...others];
+}
+
 export async function diagnoseBotProvider(): Promise<{
   provider: string;
   ok: boolean;
   status?: number;
   model?: string;
+  availableModels?: string[];
   detail?: string;
 }> {
   const provider = getActiveBotProvider();
@@ -309,34 +353,44 @@ export async function diagnoseBotProvider(): Promise<{
 
   const groqKey = cleanEnv(process.env.GROQ_API_KEY);
   if (provider === "groq" && groqKey) {
-    const model = cleanEnv(process.env.GROQ_BOT_MODEL) ?? "llama-3.3-70b-versatile";
-    try {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${groqKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: "user", content: "Say hi in 3 words." }],
-          max_tokens: 20,
-        }),
-        cache: "no-store",
-      });
-      if (res.ok) {
-        return { provider, ok: true, status: res.status, model };
+    const models = await getGroqCandidateModels(groqKey);
+    let lastStatus: number | undefined;
+    let lastDetail: string | undefined;
+    let lastModel: string | undefined;
+
+    for (const model of models.slice(0, 5)) {
+      lastModel = model;
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${groqKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            messages: [{ role: "user", content: "Say hi in 3 words." }],
+            max_tokens: 20,
+          }),
+          cache: "no-store",
+        });
+        if (res.ok) {
+          return { provider, ok: true, status: res.status, model, availableModels: models.slice(0, 8) };
+        }
+        lastStatus = res.status;
+        lastDetail = (await res.text()).slice(0, 220);
+      } catch (err) {
+        lastDetail = err instanceof Error ? err.message : "Network error";
       }
-      const errText = (await res.text()).slice(0, 220);
-      return { provider, ok: false, status: res.status, model, detail: errText };
-    } catch (err) {
-      return {
-        provider,
-        ok: false,
-        model,
-        detail: err instanceof Error ? err.message : "Network error",
-      };
     }
+    return {
+      provider,
+      ok: false,
+      status: lastStatus,
+      model: lastModel,
+      availableModels: models.slice(0, 8),
+      detail: lastDetail,
+    };
   }
 
   const reply = await generateBotReply("aria", [], "hi");
@@ -502,15 +556,11 @@ export async function generateBotReply(
 
   // 3. Groq (free fast inference from console.groq.com)
   if (groqKey) {
-    const groqModels = [
-      cleanEnv(process.env.GROQ_BOT_MODEL),
-      "llama-3.3-70b-versatile",
-      "llama-3.1-8b-instant",
-    ].filter((m): m is string => Boolean(m));
+    const groqModels = await getGroqCandidateModels(groqKey);
     const reply = await tryOpenAiCompatibleReply(
       "https://api.groq.com/openai/v1",
       groqKey,
-      groqModels,
+      groqModels.slice(0, 5),
       persona,
       history,
       latestUserMessage,
