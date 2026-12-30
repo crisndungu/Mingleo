@@ -637,6 +637,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .chat-compose { display: flex; gap: 7px; padding: 12px; border-top: 1px solid #e6e0d5; }
 .chat-compose input { flex: 1; min-width: 0; height: 40px; padding: 0 11px; border: 1px solid #e1ddd3; background: #fff; font-size: 13px; }
 .chat-compose button { width: 42px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; border: 0; color: white; background: var(--coral); cursor: pointer; }
+.chat-compose button.chat-attach-btn { background: #ece6da; color: #474a40; }
+.chat-shared-image { display: block; max-width: min(260px, 100%); max-height: 240px; object-fit: cover; border-radius: 8px; margin-bottom: 6px; }
 .chat-warning { padding: 10px 14px; color: #755b35; background: #fbf1dc; font-size: 11px; line-height: 1.5; }
 .conversation-completion { padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; color: #5c6056; background: #f4f0e8; font-size: 11px; line-height: 1.5; }
 .conversation-completion button { flex: 0 0 auto; padding: 8px 12px; border: 0; border-radius: 2px; color: #fff; background: var(--green); cursor: pointer; font-size: 11px; font-weight: 600; }

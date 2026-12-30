@@ -339,6 +339,8 @@ async function ensurePgSchema(): Promise<void> {
         ALTER TABLE users ADD COLUMN IF NOT EXISTS gender TEXT NOT NULL DEFAULT 'unspecified';
         ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id INTEGER;
         ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_snippet TEXT;
+        ALTER TABLE messages ADD COLUMN IF NOT EXISTS image_key TEXT;
+        ALTER TABLE messages ADD COLUMN IF NOT EXISTS image_mime TEXT;
         ALTER TABLE bot_messages ADD COLUMN IF NOT EXISTS reply_to_id INTEGER;
         ALTER TABLE bot_messages ADD COLUMN IF NOT EXISTS reply_to_snippet TEXT;
       `);
@@ -634,6 +636,14 @@ function getSqlite(): Database.Database {
     }
     if (!cols.some((column) => column.name === "reply_to_snippet")) {
       sqlite.exec(`ALTER TABLE ${table} ADD COLUMN reply_to_snippet TEXT`);
+    }
+    if (table === "messages") {
+      if (!cols.some((column) => column.name === "image_key")) {
+        sqlite.exec("ALTER TABLE messages ADD COLUMN image_key TEXT");
+      }
+      if (!cols.some((column) => column.name === "image_mime")) {
+        sqlite.exec("ALTER TABLE messages ADD COLUMN image_mime TEXT");
+      }
     }
   }
 

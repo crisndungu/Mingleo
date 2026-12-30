@@ -34,3 +34,145 @@ export function detectImageExtension(type: string, bytes: Buffer): "jpg" | "png"
   }
   return null;
 }
+
+const CONTACT_SCAN_PROMPT =
+  'Inspect this image carefully for ANY contact details or off-platform handles: phone numbers (including written, obfuscated, or spaced digits), WhatsApp/Telegram/Signal/Instagram/Snapchat/TikTok/X/OnlyFans usernames or @handles, email addresses, QR codes, or website URLs. Reply with ONLY valid JSON: {"hasContactDetails": true/false, "reason": "short reason"}.';
+
+function parseContactScanJson(raw: string | undefined): { hasContactDetails: boolean; reason?: string } | null {
+  if (!raw) return null;
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[0]) as { hasContactDetails?: unknown; reason?: unknown };
+    if (typeof parsed.hasContactDetails === "boolean") {
+      return {
+        hasContactDetails: parsed.hasContactDetails,
+        reason: typeof parsed.reason === "string" ? parsed.reason : undefined,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function scanImageForContactDetails(
+  bytes: Buffer,
+  mimeType: string,
+): Promise<{ scanned: boolean; hasContactDetails: boolean; reason?: string }> {
+  const base64 = bytes.toString("base64");
+
+  // 1. Gemini multimodal vision
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (geminiKey) {
+    for (const model of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    { text: CONTACT_SCAN_PROMPT },
+                    { inlineData: { mimeType, data: base64 } },
+                  ],
+                },
+              ],
+              generationConfig: { temperature: 0, maxOutputTokens: 120 },
+            }),
+            cache: "no-store",
+          },
+        );
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          candidates?: { content?: { parts?: { text?: string }[] } }[];
+        };
+        const parsed = parseContactScanJson(data.candidates?.[0]?.content?.parts?.[0]?.text);
+        if (parsed) return { scanned: true, ...parsed };
+      } catch {
+        // try next
+      }
+    }
+  }
+
+  // 2. OpenAI vision
+  const openAiKey = process.env.OPENAI_API_KEY?.trim();
+  if (openAiKey) {
+    try {
+      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${openAiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: CONTACT_SCAN_PROMPT },
+                { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64}` } },
+              ],
+            },
+          ],
+          max_tokens: 120,
+          temperature: 0,
+        }),
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+        const parsed = parseContactScanJson(data.choices?.[0]?.message?.content);
+        if (parsed) return { scanned: true, ...parsed };
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 3. Groq Llama 4 vision (if enabled on the user's Groq key)
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (groqKey) {
+    for (const model of [
+      "meta-llama/llama-4-scout-17b-16e-instruct",
+      "meta-llama/llama-4-maverick-17b-128e-instruct",
+    ]) {
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${groqKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: CONTACT_SCAN_PROMPT },
+                  { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64}` } },
+                ],
+              },
+            ],
+            max_tokens: 120,
+            temperature: 0,
+          }),
+          cache: "no-store",
+        });
+        if (!res.ok) continue;
+        const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+        const parsed = parseContactScanJson(data.choices?.[0]?.message?.content);
+        if (parsed) return { scanned: true, ...parsed };
+      } catch {
+        // try next
+      }
+    }
+  }
+
+  return { scanned: false, hasContactDetails: false };
+}

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Flag, Reply, RotateCcw, Send, X } from "lucide-react";
+import { ArrowUpRight, Flag, ImagePlus, Reply, RotateCcw, Send, X } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import CheckoutButton from "@/components/CheckoutButton";
 
@@ -21,6 +21,7 @@ type Message = {
   body: string;
   replyToId?: number | null;
   replyToSnippet?: string | null;
+  imageKey?: string | null;
   createdAt: string;
 };
 type BotMessage = {
@@ -120,6 +121,8 @@ export default function InboxPage() {
   const [seeding, setSeeding] = useState(false);
   const [botTyping, setBotTyping] = useState(false);
   const [replyTarget, setReplyTarget] = useState<{ id: number; senderName: string; body: string } | null>(null);
+  const [chatImage, setChatImage] = useState<File | null>(null);
+  const chatImageInputRef = useRef<HTMLInputElement | null>(null);
   const messagesBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -226,7 +229,7 @@ export default function InboxPage() {
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!message.trim()) return;
+    if (!message.trim() && !(selected !== null && chatImage)) return;
 
     if (selectedBot) {
       const outgoing = message.trim();
@@ -248,7 +251,8 @@ export default function InboxPage() {
         },
       ]);
       const clientTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      const typingPauseTimer = window.setTimeout(() => setBotTyping(true), 750);
+      const readPauseMs = 3500 + (outgoing.length % 4) * 500; // 3.5s–5.0s before "is typing…" appears
+      const typingPauseTimer = window.setTimeout(() => setBotTyping(true), readPauseMs);
       try {
         const startedAt = Date.now();
         const response = await fetch("/api/bot/chat", {
@@ -268,9 +272,10 @@ export default function InboxPage() {
         }
         const nextMessages = data.messages ?? [];
         const latestBotReply = [...nextMessages].reverse().find((m) => m.senderRole === "bot")?.body ?? "";
-        // Human reading + typing cadence scaled to reply length (2.6s to 7.2s total)
-        const targetDelayMs = Math.min(7200, Math.max(2600, 1600 + latestBotReply.length * 34));
-        const remainingMs = targetDelayMs - (Date.now() - startedAt);
+        // Natural human reading pause + typing time scaled to reply length
+        const typingDurationMs = Math.min(10000, Math.max(3800, 2600 + latestBotReply.length * 48));
+        const totalTargetMs = readPauseMs + typingDurationMs;
+        const remainingMs = totalTargetMs - (Date.now() - startedAt);
         if (remainingMs > 0) {
           setBotTyping(true);
           await new Promise((resolve) => window.setTimeout(resolve, remainingMs));
@@ -290,12 +295,23 @@ export default function InboxPage() {
     setBusy(true);
     setError("");
     const activeReply = replyTarget;
+    const attachedImage = chatImage;
     try {
-      const response = await fetch("/api/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ personId: selected, message, replyToId: activeReply?.id ?? null }),
-      });
+      let response: Response;
+      if (attachedImage) {
+        const formData = new FormData();
+        formData.set("personId", String(selected));
+        formData.set("message", message);
+        if (activeReply?.id) formData.set("replyToId", String(activeReply.id));
+        formData.set("image", attachedImage);
+        response = await fetch("/api/messages", { method: "POST", body: formData });
+      } else {
+        response = await fetch("/api/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ personId: selected, message, replyToId: activeReply?.id ?? null }),
+        });
+      }
       const data = (await response.json()) as { error?: string };
       if (!response.ok) {
         setError(data.error ?? "Your message could not be sent.");
@@ -303,6 +319,8 @@ export default function InboxPage() {
       }
       setMessage("");
       setReplyTarget(null);
+      setChatImage(null);
+      if (chatImageInputRef.current) chatImageInputRef.current.value = "";
       const refreshed = await fetch(`/api/messages?person=${selected}`);
       const latest = (await refreshed.json()) as MessageResponse;
       if (!refreshed.ok) {
@@ -600,7 +618,14 @@ export default function InboxPage() {
                             {item.replyToSnippet && (
                               <div className="chat-reply-quote">{item.replyToSnippet}</div>
                             )}
-                            <div>{item.body}</div>
+                            {item.imageKey && (
+                              <img
+                                src={`/api/messages/${item.id}/image`}
+                                alt="Shared in chat"
+                                className="chat-shared-image"
+                              />
+                            )}
+                            {item.body && <div>{item.body}</div>}
                           </div>
                           <button
                             type="button"
@@ -641,7 +666,39 @@ export default function InboxPage() {
                         </button>
                       </div>
                     )}
+                    {chatImage && (
+                      <div className="chat-reply-bar">
+                        <span>Photo ready (scanned on send): <strong>{chatImage.name}</strong></span>
+                        <button
+                          type="button"
+                          aria-label="Remove photo"
+                          onClick={() => {
+                            setChatImage(null);
+                            if (chatImageInputRef.current) chatImageInputRef.current.value = "";
+                          }}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    )}
                     <form className="chat-compose" onSubmit={sendMessage}>
+                      <input
+                        ref={chatImageInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        style={{ display: "none" }}
+                        onChange={(event) => setChatImage(event.target.files?.[0] ?? null)}
+                      />
+                      <button
+                        type="button"
+                        className="chat-attach-btn"
+                        title="Attach photo (scanned for contact details)"
+                        aria-label="Attach photo"
+                        disabled={busy || currentUserCompleted || otherUserCompleted}
+                        onClick={() => chatImageInputRef.current?.click()}
+                      >
+                        <ImagePlus size={16} />
+                      </button>
                       <input aria-label="Write a message" maxLength={1000} placeholder={`Say hello to ${person.name}…`} value={message} onChange={(event) => setMessage(event.target.value)} />
                       <button aria-label="Send message" disabled={busy || currentUserCompleted || otherUserCompleted}><Send size={16} /></button>
                     </form>
