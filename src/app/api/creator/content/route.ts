@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
+import { isAdminUser } from "@/lib/admin";
 import { getCurrentUser } from "@/lib/auth";
 import { getGuestToken } from "@/lib/guest";
 import { encryptPrivateMedia } from "@/lib/intasend";
@@ -136,6 +137,12 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user || !user.age_confirmed) {
     return NextResponse.json({ error: "Sign in with an adult account to publish content." }, { status: 401 });
+  }
+  if (isAdminUser(user)) {
+    return NextResponse.json(
+      { error: "Administrator accounts cannot publish creator content." },
+      { status: 403 },
+    );
   }
   if (user.country !== "KE") {
     return NextResponse.json({ error: "Creator content is currently available in Kenya." }, { status: 403 });

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAdminUser } from "@/lib/admin";
 import { getCurrentUser } from "@/lib/auth";
 import { encryptPrivateText } from "@/lib/intasend";
 import { getSmileIdConfiguration } from "@/lib/smile-id";
@@ -63,6 +64,12 @@ export async function GET() {
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in to manage your profile." }, { status: 401 });
+  if (isAdminUser(user)) {
+    return NextResponse.json(
+      { error: "Administrator accounts do not create creator or escort profiles." },
+      { status: 403 },
+    );
+  }
   if (!user.age_confirmed) {
     return NextResponse.json({ error: "Adult confirmation is required for creator profiles." }, { status: 403 });
   }

@@ -25,8 +25,10 @@ function mediaResponse(media: Buffer, mediaType: string) {
       "Content-Length": String(media.length),
       "Content-Security-Policy": "default-src 'none'; sandbox",
       "Content-Disposition": "inline",
+      "Cross-Origin-Resource-Policy": "same-origin",
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex, nofollow",
     },
   });
 }
@@ -82,7 +84,8 @@ export async function GET(
                 c.media_type AS "mediaType", c.is_view_once AS "isViewOnce", 0 AS "isGuest"
          FROM content_unlocks x
          JOIN creator_content c ON c.id = x.content_id
-         WHERE x.content_id = ? AND x.viewer_id = ? AND c.published = 1`,
+         JOIN users u ON u.id = c.creator_id
+         WHERE x.content_id = ? AND x.viewer_id = ? AND c.published = 1 AND u.banned_at IS NULL`,
         [contentId, user.id],
       )
     : await db.queryOne<{
@@ -97,7 +100,8 @@ export async function GET(
                 c.media_type AS "mediaType", c.is_view_once AS "isViewOnce", 1 AS "isGuest"
          FROM guest_content_unlocks gx
          JOIN creator_content c ON c.id = gx.content_id
-         WHERE gx.content_id = ? AND gx.guest_token = ? AND c.published = 1`,
+         JOIN users u ON u.id = c.creator_id
+         WHERE gx.content_id = ? AND gx.guest_token = ? AND c.published = 1 AND u.banned_at IS NULL`,
         [contentId, guestToken],
       );
 

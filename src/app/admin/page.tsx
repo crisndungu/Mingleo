@@ -33,7 +33,7 @@ export default async function AdminPage() {
           </div>
         ) : !allowed ? (
           <div className="empty-state">
-            Administrator access is required. Set <code>ADMIN_EMAILS</code> in your environment or mark an account with <code>is_admin = 1</code>.
+            Administrator access is restricted to the authorized administrator account.
           </div>
         ) : (
           <AdminConsole />

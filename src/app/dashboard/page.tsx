@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowRight, Heart, MessageCircle, ShieldCheck } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import CheckoutButton from "@/components/CheckoutButton";
 import PayoutSetup from "@/components/PayoutSetup";
+import { isAdminUser } from "@/lib/admin";
 import { getCurrentUser } from "@/lib/auth";
 import db from "@/lib/db";
 
@@ -20,6 +22,9 @@ export default async function DashboardPage({
   searchParams: Promise<{ payment?: string }>;
 }) {
   const user = await getCurrentUser();
+  if (isAdminUser(user)) {
+    redirect("/admin");
+  }
   const { payment } = await searchParams;
   const messageCountRow = user
     ? await db.queryOne<{ count: number | string }>(

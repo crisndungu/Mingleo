@@ -32,9 +32,14 @@ export default function ProductHeader() {
         {signedIn ? (
           <>
             <Link href="/inbox">Inbox</Link>
-            <Link href="/dashboard">My space</Link>
-            <Link href="/settings/profile">My profile</Link>
-            {isAdmin && <Link href="/admin">Admin</Link>}
+            {isAdmin ? (
+              <Link href="/admin">Admin</Link>
+            ) : (
+              <>
+                <Link href="/dashboard">My space</Link>
+                <Link href="/settings/profile">My profile</Link>
+              </>
+            )}
             <button
               className="sign-in"
               onClick={async () => {

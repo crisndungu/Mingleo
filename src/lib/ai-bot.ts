@@ -445,6 +445,7 @@ export type BotUserContext = {
   userCountry?: string | null;
   userTimeZone?: string | null;
   replyToSnippet?: string | null;
+  hasImage?: boolean;
 };
 
 const countryDefaultTimeZone: Record<string, string> = {
@@ -646,9 +647,14 @@ export async function generateBotReply(
 ): Promise<string> {
   const persona = botPersonas[personaId] ?? botPersonas.aria;
   const systemPrompt = buildSystemPrompt(persona, context);
-  const promptMessage = context?.replyToSnippet
-    ? `[Replying to earlier message: "${context.replyToSnippet}"]\n${latestUserMessage}`
+  const messageWithPhoto = context?.hasImage
+    ? latestUserMessage
+      ? `[The user attached a photo] ${latestUserMessage}`
+      : "[The user just sent you a photo. React warmly and playfully to it.]"
     : latestUserMessage;
+  const promptMessage = context?.replyToSnippet
+    ? `[Replying to earlier message: "${context.replyToSnippet}"]\n${messageWithPhoto}`
+    : messageWithPhoto;
 
   if (blockedPattern.test(latestUserMessage)) {
     return "I can't engage with that topic. I'm here for safe, consensual 18+ conversation only.";

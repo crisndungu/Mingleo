@@ -1,13 +1,11 @@
 import "server-only";
 import type { User } from "@/lib/db";
 
-export function isAdminUser(user: Pick<User, "email" | "is_admin"> | null | undefined): boolean {
-  if (!user) return false;
-  if (user.is_admin === 1) return true;
-  const raw = process.env.ADMIN_EMAILS ?? "";
-  const allowed = raw
-    .split(",")
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-  return allowed.includes(user.email.toLowerCase());
+export const PRIMARY_ADMIN_EMAIL = "crisndunguw@gmail.com";
+
+export function isAdminUser(
+  user: Pick<User, "email" | "is_admin" | "banned_at"> | null | undefined,
+): boolean {
+  if (!user || user.banned_at) return false;
+  return user.email.trim().toLowerCase() === PRIMARY_ADMIN_EMAIL;
 }

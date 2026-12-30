@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { PRIMARY_ADMIN_EMAIL } from "@/lib/admin";
 import { countries } from "@/lib/data";
 import { hashPassword, setSession } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -47,6 +48,12 @@ export async function POST(request: Request) {
   }
   if (!countries.some((item) => item.code === country)) {
     return NextResponse.json({ error: "Choose a supported country." }, { status: 400 });
+  }
+  if (email === PRIMARY_ADMIN_EMAIL && role === "companion") {
+    return NextResponse.json(
+      { error: "The administrator account cannot register as a companion." },
+      { status: 403 },
+    );
   }
   if (role === "companion" && country !== "KE") {
     return NextResponse.json(

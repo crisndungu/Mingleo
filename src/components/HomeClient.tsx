@@ -174,10 +174,12 @@ export default function HomeClient({
         return;
       }
       const me = await fetch("/api/auth/me");
-      const session = (await me.json()) as { user: Account | null };
+      const session = (await me.json()) as { user: (Account & { isAdmin?: boolean }) | null };
       setAccount(session.user);
       setAuthMode(null);
-      if (!isJoining) {
+      if (session.user?.isAdmin) {
+        router.push("/admin");
+      } else if (!isJoining) {
         router.push("/settings/profile");
       } else if (session.user?.role === "companion" && !session.user.membershipActive) {
         await startCheckout("companion_membership");

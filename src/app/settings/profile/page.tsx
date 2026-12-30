@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Circle, Sparkles } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import ProfileHeaderEditor from "@/components/ProfileHeaderEditor";
 import CreatorProfileForm from "@/components/CreatorProfileForm";
+import { isAdminUser } from "@/lib/admin";
 import { getCurrentUser } from "@/lib/auth";
 import db from "@/lib/db";
 
@@ -17,6 +19,9 @@ export const metadata: Metadata = {
 
 export default async function ProfileSettingsPage() {
   const user = await getCurrentUser();
+  if (isAdminUser(user)) {
+    redirect("/admin");
+  }
   const extra = user
     ? await db.queryOne<{ avatarKey: string | null }>(
         'SELECT avatar_key AS "avatarKey" FROM users WHERE id = ?',

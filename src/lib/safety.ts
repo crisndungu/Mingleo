@@ -134,12 +134,14 @@ export async function scanImageForContactDetails(
     }
   }
 
-  // 3. Groq Llama 4 vision (if enabled on the user's Groq key)
+  // 3. Groq vision models (if enabled on the user's Groq key)
   const groqKey = process.env.GROQ_API_KEY?.trim();
   if (groqKey) {
     for (const model of [
       "meta-llama/llama-4-scout-17b-16e-instruct",
       "meta-llama/llama-4-maverick-17b-128e-instruct",
+      "llama-3.2-90b-vision-preview",
+      "llama-3.2-11b-vision-preview",
     ]) {
       try {
         const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
