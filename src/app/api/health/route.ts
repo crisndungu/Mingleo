@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getActiveBotProvider } from "@/lib/ai-bot";
 import db, { isPostgres } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -7,7 +8,11 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     await db.queryOne("SELECT 1 AS ok");
-    return NextResponse.json({ ok: true, backend: isPostgres ? "postgres" : "sqlite" });
+    return NextResponse.json({
+      ok: true,
+      backend: isPostgres ? "postgres" : "sqlite",
+      botProvider: getActiveBotProvider(),
+    });
   } catch (error) {
     const code =
       error && typeof error === "object" && "code" in error ? String(error.code) : "UNKNOWN";

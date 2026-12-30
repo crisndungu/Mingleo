@@ -49,21 +49,53 @@ function builtInReply(
   userMessage: string,
   history: { sender_role: "user" | "bot"; body: string }[],
 ): string {
-  const text = userMessage.toLowerCase();
+  const text = userMessage.trim().toLowerCase();
   const seed = history.length + userMessage.length;
+  const lastBotMsg = [...history].reverse().find((m) => m.sender_role === "bot")?.body.toLowerCase() ?? "";
 
   if (blockedPattern.test(text)) {
     return "I can't go there — I'm strictly here for safe, consensual 18+ adult conversation. Let's keep things fun and respectful.";
   }
 
   // Swahili / Sheng detection
-  if (/\b(kiswahili|swahili|unaeza|ongea|mambo|vipi|poa|sawa|niko|mzuri|mrembo|usiku|unataka|nini|fanya|karibu|asante|habari|sasa|niaje)\b/.test(text)) {
+  if (/\b(kiswahili|swahili|unaeza|ongea|mambo|vipi|poa|sawa|niko|mzuri|mrembo|usiku|unataka|nini|fanya|karibu|asante|habari|sasa|niaje|wapi|unafanya|ndio|hapana|freshi|moto|njoo|lala|mpenzi)\b/.test(text)) {
+    if (/\b(wapi|where|nairobi|kenya|mombasa)\b/.test(text)) {
+      return pickFresh(
+        [
+          "Niko hapa hapa Nairobi nikirelax tu 😊 Wewe uko pande gani saa hii?",
+          "Niko home tu usiku huu, nakunywa kitu baridi na kukuchat 😉 Wewe uko wapi?",
+        ],
+        history,
+        seed,
+      );
+    }
+    if (/\b(unafanya|fanya nini|doing)\b/.test(text)) {
+      return pickFresh(
+        [
+          "Nimekaa tu kwa kitanda nikiunwind na simu… halafu ukaingia inbox 😉 Wewe unafanya nini?",
+          "Nilikuwa naskiza mziki polepole nikisubiri mtu wa maana wa kuongea naye 🔥",
+        ],
+        history,
+        seed,
+      );
+    }
+    if (/\b(moto|freaky|kiss|busu|mapenzi|tufanye|kitanda|naked|uchi)\b/.test(text)) {
+      return pickFresh(
+        [
+          "Eeh unapenda kwenda straight kwa moto 😉 Sawa basi… niambie kitu cha kwanza ungependa tufanye tukiwa pekee yetu.",
+          "Mmm unanifanya niwe na hamu ya kujua zaidi 🔥 Usifiche — niambie unachotaka usiku huu.",
+        ],
+        history,
+        seed,
+      );
+    }
     return pickFresh(
       persona.id === "aria"
         ? [
             "Eeh najua Kiswahili na Sheng pia 😉 Unataka tuongee nini usiku huu — mambo ya kawaida ama tupige story za moto kidogo?",
             "Haha kabisa! Niko hapa nawe — niambie uko mood gani saa hii, tuko pamoja 😉",
             "Sawa kabisa mpenzi, tunaeza ongea Kiswahili. Niambie unachofikiria saa hii 🔥",
+            "Poa sana! Nimefurahi umekuja — siku yako imekuwaje?",
           ]
         : [
             "Kabisa! Naongea Kiswahili na Sheng pia 😉 Niambie usiku wako unaendaje saa hii.",
@@ -75,20 +107,98 @@ function builtInReply(
     );
   }
 
+  // Short continuations ("yes", "yeah", "ok", "you first", "haha", etc.)
+  if (/^(yes|yeah|yep|yup|sure|ok|okay|definitely|of course|always|haha|hehe|lol|lmao|true|same|both|you first|tell me|go on|continue|more)[!?.]*$/.test(text)) {
+    if (lastBotMsg.includes("cheeky") || lastBotMsg.includes("bold") || lastBotMsg.includes("freaky") || lastBotMsg.includes("imagine") || lastBotMsg.includes("next")) {
+      return pickFresh(
+        [
+          "Alright, I'll start 😉 Picture this: low lights, slow music, and zero distractions — just us getting way too close. Your turn.",
+          "Love that confidence 🔥 Let's take it slow first… imagine my hands on your waist pulling you closer. What do you do next?",
+          "Okay, don't hold back then — tell me the exact vibe you're craving right now, slow and sensual or wild?",
+        ],
+        history,
+        seed,
+      );
+    }
+    return pickFresh(
+      [
+        "Haha, I like your energy 😊 So tell me — what's been on your mind today?",
+        "Deal 😉 What are we talking about first: your night, or something a little more daring?",
+        "Alright then, let's get comfortable. Are you unwinding at home right now or still out?",
+      ],
+      history,
+      seed,
+    );
+  }
+
+  // Location / background
+  if (/\b(where are you|where do you live|from where|location|city|country|nairobi|kenya|europe|usa)\b/.test(text)) {
+    return pickFresh(
+      [
+        "I'm right here on Mingleo whenever you want company 😉 Where are you texting me from tonight?",
+        "Keeping things cozy indoors tonight — how's the weather and vibe where you are?",
+      ],
+      history,
+      seed,
+    );
+  }
+
+  // What are you wearing / doing / pic
+  if (/\b(wearing|outfit|clothes|pic|photo|selfie|look like|what are you doing|wyd|up to)\b/.test(text)) {
+    if (/\b(pic|photo|selfie|nude|send)\b/.test(text)) {
+      return pickFresh(
+        [
+          "I'm a text-only AI companion, so I can't send photos — but I'm very good at painting a vivid picture with words 😉 What are you imagining?",
+          "No camera on my side, just words and imagination 🔥 Tell me what you want to hear.",
+        ],
+        history,
+        seed,
+      );
+    }
+    return pickFresh(
+      persona.id === "aria"
+        ? [
+            "Just curled up in something soft and oversized, lights dimmed, waiting for good company 😉 What about you?",
+            "Honestly? Lying back, playlist on low, and smiling at my screen now that you're here. What are you up to?",
+          ]
+        : [
+            "Just kicked back in a hoodie, glass in hand, enjoying the quiet night 😉 What are you up to right now?",
+            "Unwinding on the couch and giving you my full attention. How's your night looking?",
+          ],
+      history,
+      seed,
+    );
+  }
+
+  // Compliments
+  if (/\b(beautiful|gorgeous|handsome|cute|pretty|hot|sexy|amazing|sweet|love you|like you)\b/.test(text) && text.split(/\s+/).length <= 10) {
+    return pickFresh(
+      [
+        "Careful, keep talking like that and I'll start blushing 😉 What else do you like?",
+        "Mmm, smooth 😉 You definitely know how to make someone feel wanted.",
+        "I like how direct you are 😊 Tell me what's on your mind next.",
+      ],
+      history,
+      seed,
+    );
+  }
+
   // Flirty / cheeky / freaky / spicy intent
-  if (/\b(cheeky|freaky|spicy|naughty|horny|sexy|kiss|touch|bed|turn me on|flirt|sext|hot|desire|want you|naked|body|lips|play)\b/.test(text)) {
+  if (/\b(cheeky|freaky|spicy|naughty|horny|kiss|touch|bed|turn me on|flirt|sext|desire|want you|naked|body|lips|play|cuddle|dominate|tease|lick|bite|moan)\b/.test(text)) {
     return pickFresh(
       persona.id === "aria"
         ? [
             "Ooh, cheeky & freaky? Now you're speaking my language 😉 Tell me the first thing you'd do if we were alone right now.",
-            "I love that energy 🔥 Don't be shy — paint the picture for me. What kind of freaky are we talking about tonight?",
+            "I love that energy 🔥 Don't be shy — paint the picture for me. Slow and teasing, or straight to the wild part?",
             "Mmm, you've definitely got me curious now… whisper what's really on your mind and let's see where it takes us 😉",
             "You know how to get my pulse up. Keep going — tell me what you want most right now.",
+            "If I were right next to you, I'd start slow — neck, lips, and see how long you last before pulling me closer 😉",
           ]
         : [
             "Oh, so we're going straight to the bold side tonight 😉 Tell me what you're imagining first.",
             "I like that energy 🔥 Don't hold back — what's got you feeling like this right now?",
             "Now you have my full attention. Tell me what you'd want me to do if I were right next to you.",
+            "Slow and intense or no holding back tonight? You set the pace 😉",
           ],
       history,
       seed,
@@ -133,6 +243,7 @@ function builtInReply(
       [
         "Honestly? I'm all about good chemistry and zero small talk 😉 What kind of vibe are you into tonight?",
         "Good question — I'd say let's match whatever mood you're in right now. Tell me what you're craving.",
+        "Depends on how bold you're feeling tonight 😉 What made you ask that?",
       ],
       history,
       seed,
@@ -157,6 +268,17 @@ function builtInReply(
   );
 }
 
+export function getActiveBotProvider(): string {
+  if (process.env.AI_BOT_API_KEY) return "custom";
+  if (process.env.NVIDIA_API_KEY) return "nvidia";
+  if (process.env.GROQ_API_KEY) return "groq";
+  if (process.env.OPENROUTER_API_KEY) return "openrouter";
+  if (process.env.OPENAI_API_KEY) return "openai";
+  if (process.env.XAI_API_KEY) return "xai";
+  if (process.env.GEMINI_API_KEY) return "gemini";
+  return "builtin";
+}
+
 async function tryGeminiReply(
   persona: BotPersona,
   history: { sender_role: "user" | "bot"; body: string }[],
@@ -165,7 +287,12 @@ async function tryGeminiReply(
   const geminiKey = process.env.GEMINI_API_KEY;
   if (!geminiKey) return null;
 
-  const model = process.env.GEMINI_BOT_MODEL ?? "gemini-2.0-flash";
+  const candidateModels = [
+    process.env.GEMINI_BOT_MODEL,
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+  ].filter((m): m is string => Boolean(m));
+
   const contents = [
     ...history.slice(-12).map((msg) => ({
       role: msg.sender_role === "user" ? "user" : "model",
@@ -174,65 +301,65 @@ async function tryGeminiReply(
     { role: "user", parts: [{ text: latestUserMessage }] },
   ];
 
-  try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: persona.systemPrompt }] },
-          contents,
-          generationConfig: { temperature: 0.9, maxOutputTokens: 220 },
-        }),
-        cache: "no-store",
-      },
-    );
-    if (!response.ok) return null;
-    const data = (await response.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    return text || null;
-  } catch {
-    return null;
+  const safetySettings = [
+    { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
+    { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_ONLY_HIGH" },
+    { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_ONLY_HIGH" },
+    { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_ONLY_HIGH" },
+  ];
+
+  for (const model of candidateModels) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: persona.systemPrompt }] },
+            contents,
+            safetySettings,
+            generationConfig: { temperature: 0.9, maxOutputTokens: 220 },
+          }),
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) {
+        console.warn(`Gemini bot request failed (${model}): ${response.status}`);
+        continue;
+      }
+      const data = (await response.json()) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+      };
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      if (text) return text;
+    } catch (err) {
+      console.warn(`Gemini bot error (${model}):`, err);
+    }
   }
+  return null;
 }
 
-export async function generateBotReply(
-  personaId: BotPersonaId,
+async function tryOpenAiCompatibleReply(
+  baseUrl: string,
+  apiKey: string,
+  models: string[],
+  persona: BotPersona,
   history: { sender_role: "user" | "bot"; body: string }[],
   latestUserMessage: string,
-): Promise<string> {
-  const persona = botPersonas[personaId] ?? botPersonas.aria;
+): Promise<string | null> {
+  const messages = [
+    { role: "system", content: persona.systemPrompt },
+    ...history.slice(-12).map((msg) => ({
+      role: msg.sender_role === "user" ? "user" : "assistant",
+      content: msg.body,
+    })),
+    { role: "user", content: latestUserMessage },
+  ];
 
-  if (blockedPattern.test(latestUserMessage)) {
-    return "I can't engage with that topic. I'm here for safe, consensual 18+ conversation only.";
-  }
-
-  const apiKey = process.env.AI_BOT_API_KEY ?? process.env.OPENAI_API_KEY ?? process.env.XAI_API_KEY;
-  if (apiKey) {
-    const baseUrl = (
-      process.env.AI_BOT_BASE_URL ??
-      (process.env.XAI_API_KEY && !process.env.OPENAI_API_KEY
-        ? "https://api.x.ai/v1"
-        : "https://api.openai.com/v1")
-    ).replace(/\/$/, "");
-    const model =
-      process.env.AI_BOT_MODEL ??
-      (baseUrl.includes("x.ai") ? "grok-3-mini" : "gpt-4o-mini");
-
-    const messages = [
-      { role: "system", content: persona.systemPrompt },
-      ...history.slice(-12).map((msg) => ({
-        role: msg.sender_role === "user" ? "user" : "assistant",
-        content: msg.body,
-      })),
-      { role: "user", content: latestUserMessage },
-    ];
-
+  for (const model of models) {
     try {
-      const response = await fetch(`${baseUrl}/chat/completions`, {
+      const response = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -247,20 +374,123 @@ export async function generateBotReply(
         cache: "no-store",
       });
 
-      if (response.ok) {
-        const data = (await response.json()) as {
-          choices?: { message?: { content?: string } }[];
-        };
-        const reply = data.choices?.[0]?.message?.content?.trim();
-        if (reply) return reply;
+      if (!response.ok) {
+        console.warn(`AI bot request failed (${baseUrl} / ${model}): ${response.status}`);
+        continue;
       }
-    } catch {
-      // fall through to Gemini or built-in reply
+      const data = (await response.json()) as {
+        choices?: { message?: { content?: string } }[];
+      };
+      const reply = data.choices?.[0]?.message?.content?.trim();
+      if (reply) return reply;
+    } catch (err) {
+      console.warn(`AI bot error (${baseUrl} / ${model}):`, err);
     }
   }
+  return null;
+}
 
+export async function generateBotReply(
+  personaId: BotPersonaId,
+  history: { sender_role: "user" | "bot"; body: string }[],
+  latestUserMessage: string,
+): Promise<string> {
+  const persona = botPersonas[personaId] ?? botPersonas.aria;
+
+  if (blockedPattern.test(latestUserMessage)) {
+    return "I can't engage with that topic. I'm here for safe, consensual 18+ conversation only.";
+  }
+
+  // 1. Custom OpenAI-compatible override
+  if (process.env.AI_BOT_API_KEY) {
+    const baseUrl = process.env.AI_BOT_BASE_URL ?? "https://api.openai.com/v1";
+    const models = [process.env.AI_BOT_MODEL ?? "gpt-4o-mini"];
+    const reply = await tryOpenAiCompatibleReply(baseUrl, process.env.AI_BOT_API_KEY, models, persona, history, latestUserMessage);
+    if (reply) return reply;
+  }
+
+  // 2. NVIDIA NIM (free developer API key from build.nvidia.com)
+  if (process.env.NVIDIA_API_KEY) {
+    const nvidiaModels = [
+      process.env.NVIDIA_BOT_MODEL,
+      "meta/llama-3.3-70b-instruct",
+      "meta/llama-3.1-70b-instruct",
+      "meta/llama-3.1-8b-instruct",
+    ].filter((m): m is string => Boolean(m));
+    const reply = await tryOpenAiCompatibleReply(
+      "https://integrate.api.nvidia.com/v1",
+      process.env.NVIDIA_API_KEY,
+      nvidiaModels,
+      persona,
+      history,
+      latestUserMessage,
+    );
+    if (reply) return reply;
+  }
+
+  // 3. Groq (free fast inference from console.groq.com)
+  if (process.env.GROQ_API_KEY) {
+    const groqModels = [
+      process.env.GROQ_BOT_MODEL,
+      "llama-3.3-70b-versatile",
+      "llama-3.1-8b-instant",
+    ].filter((m): m is string => Boolean(m));
+    const reply = await tryOpenAiCompatibleReply(
+      "https://api.groq.com/openai/v1",
+      process.env.GROQ_API_KEY,
+      groqModels,
+      persona,
+      history,
+      latestUserMessage,
+    );
+    if (reply) return reply;
+  }
+
+  // 4. OpenRouter
+  if (process.env.OPENROUTER_API_KEY) {
+    const orModels = [
+      process.env.OPENROUTER_BOT_MODEL,
+      "meta-llama/llama-3.3-70b-instruct:free",
+    ].filter((m): m is string => Boolean(m));
+    const reply = await tryOpenAiCompatibleReply(
+      "https://openrouter.ai/api/v1",
+      process.env.OPENROUTER_API_KEY,
+      orModels,
+      persona,
+      history,
+      latestUserMessage,
+    );
+    if (reply) return reply;
+  }
+
+  // 5. OpenAI / xAI
+  if (process.env.OPENAI_API_KEY) {
+    const reply = await tryOpenAiCompatibleReply(
+      "https://api.openai.com/v1",
+      process.env.OPENAI_API_KEY,
+      [process.env.AI_BOT_MODEL ?? "gpt-4o-mini"],
+      persona,
+      history,
+      latestUserMessage,
+    );
+    if (reply) return reply;
+  }
+  if (process.env.XAI_API_KEY) {
+    const reply = await tryOpenAiCompatibleReply(
+      "https://api.x.ai/v1",
+      process.env.XAI_API_KEY,
+      [process.env.AI_BOT_MODEL ?? "grok-3-mini"],
+      persona,
+      history,
+      latestUserMessage,
+    );
+    if (reply) return reply;
+  }
+
+  // 6. Google Gemini
   const geminiReply = await tryGeminiReply(persona, history, latestUserMessage);
   if (geminiReply) return geminiReply;
 
+  // 7. Built-in fallback
   return builtInReply(persona, latestUserMessage, history);
 }
