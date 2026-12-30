@@ -5,7 +5,7 @@ import { botPersonas, generateBotReply, type BotPersonaId } from "@/lib/ai-bot";
 import { encryptPrivateMedia } from "@/lib/intasend";
 import { removePrivateMedia, savePrivateMedia } from "@/lib/private-media";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { detectImageExtension, scanImageForContactDetails } from "@/lib/safety";
+import { containsContactDetails, detectImageExtension, scanImageForContactDetails } from "@/lib/safety";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -123,6 +123,16 @@ export async function POST(request: Request) {
   const personaId = parsePersona(personaRaw);
   if ((!message && !imageFile) || message.length > 1000) {
     return NextResponse.json({ error: "Send a message (1–1,000 characters) or attach a photo." }, { status: 400 });
+  }
+
+  if (message) {
+    const blockedKind = containsContactDetails(message);
+    if (blockedKind) {
+      return NextResponse.json(
+        { error: `${blockedKind} cannot be shared in chat. Keep conversations on Mingleo.` },
+        { status: 400 },
+      );
+    }
   }
 
   let imageKey: string | null = null;
