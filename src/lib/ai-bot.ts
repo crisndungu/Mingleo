@@ -107,9 +107,9 @@ function builtInReply(
     );
   }
 
-  // Short continuations ("yes", "yeah", "ok", "you first", "haha", etc.)
-  if (/^(yes|yeah|yep|yup|sure|ok|okay|definitely|of course|always|haha|hehe|lol|lmao|true|same|both|you first|tell me|go on|continue|more)[!?.]*$/.test(text)) {
-    if (lastBotMsg.includes("cheeky") || lastBotMsg.includes("bold") || lastBotMsg.includes("freaky") || lastBotMsg.includes("imagine") || lastBotMsg.includes("next")) {
+  // Short continuations ("yes", "yeah", "ok", "you first", "haha", "really", etc.)
+  if (/^(yes|yeah|yep|yup|sure|ok|okay|definitely|of course|always|haha|hehe|lol|lmao|true|same|both|you first|tell me|go on|continue|more|really|seriously|for real|bet|alright)[!?.]*$/.test(text)) {
+    if (lastBotMsg.includes("cheeky") || lastBotMsg.includes("bold") || lastBotMsg.includes("freaky") || lastBotMsg.includes("imagine") || lastBotMsg.includes("next") || lastBotMsg.includes("every word")) {
       return pickFresh(
         [
           "Alright, I'll start 😉 Picture this: low lights, slow music, and zero distractions — just us getting way too close. Your turn.",
@@ -125,6 +125,17 @@ function builtInReply(
         "Haha, I like your energy 😊 So tell me — what's been on your mind today?",
         "Deal 😉 What are we talking about first: your night, or something a little more daring?",
         "Alright then, let's get comfortable. Are you unwinding at home right now or still out?",
+      ],
+      history,
+      seed,
+    );
+  }
+
+  if (/^(relaxed|chill|casual|just talking|friendly|talk)[!?.]*$/.test(text)) {
+    return pickFresh(
+      [
+        "Easy and relaxed it is 😊 Tell me how your day went — any highlights or are you just glad to unwind?",
+        "Love a chill night. Grab a drink, get comfortable, and tell me what's been keeping you busy lately.",
       ],
       history,
       seed,
@@ -184,7 +195,7 @@ function builtInReply(
   }
 
   // Flirty / cheeky / freaky / spicy intent
-  if (/\b(cheeky|freaky|spicy|naughty|horny|kiss|touch|bed|turn me on|flirt|sext|desire|want you|naked|body|lips|play|cuddle|dominate|tease|lick|bite|moan)\b/.test(text)) {
+  if (/\b(playful|cheeky|freaky|spicy|naughty|horny|kiss|touch|bed|turn me on|flirt|flirting|sext|sexting|sexy|hot|desire|want you|naked|body|lips|play|cuddle|dominate|tease|lick|bite|moan|dirty)\b/.test(text)) {
     return pickFresh(
       persona.id === "aria"
         ? [
