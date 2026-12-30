@@ -279,15 +279,68 @@ function builtInReply(
   );
 }
 
+function cleanEnv(value: string | undefined): string | undefined {
+  const trimmed = value?.trim().replace(/^["']|["']$/g, "");
+  return trimmed ? trimmed : undefined;
+}
+
 export function getActiveBotProvider(): string {
-  if (process.env.AI_BOT_API_KEY) return "custom";
-  if (process.env.NVIDIA_API_KEY) return "nvidia";
-  if (process.env.GROQ_API_KEY) return "groq";
-  if (process.env.OPENROUTER_API_KEY) return "openrouter";
-  if (process.env.OPENAI_API_KEY) return "openai";
-  if (process.env.XAI_API_KEY) return "xai";
-  if (process.env.GEMINI_API_KEY) return "gemini";
+  if (cleanEnv(process.env.AI_BOT_API_KEY)) return "custom";
+  if (cleanEnv(process.env.NVIDIA_API_KEY)) return "nvidia";
+  if (cleanEnv(process.env.GROQ_API_KEY)) return "groq";
+  if (cleanEnv(process.env.OPENROUTER_API_KEY)) return "openrouter";
+  if (cleanEnv(process.env.OPENAI_API_KEY)) return "openai";
+  if (cleanEnv(process.env.XAI_API_KEY)) return "xai";
+  if (cleanEnv(process.env.GEMINI_API_KEY)) return "gemini";
   return "builtin";
+}
+
+export async function diagnoseBotProvider(): Promise<{
+  provider: string;
+  ok: boolean;
+  status?: number;
+  model?: string;
+  detail?: string;
+}> {
+  const provider = getActiveBotProvider();
+  if (provider === "builtin") {
+    return { provider, ok: false, detail: "No LLM API key configured." };
+  }
+
+  const groqKey = cleanEnv(process.env.GROQ_API_KEY);
+  if (provider === "groq" && groqKey) {
+    const model = cleanEnv(process.env.GROQ_BOT_MODEL) ?? "llama-3.3-70b-versatile";
+    try {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${groqKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content: "Say hi in 3 words." }],
+          max_tokens: 20,
+        }),
+        cache: "no-store",
+      });
+      if (res.ok) {
+        return { provider, ok: true, status: res.status, model };
+      }
+      const errText = (await res.text()).slice(0, 220);
+      return { provider, ok: false, status: res.status, model, detail: errText };
+    } catch (err) {
+      return {
+        provider,
+        ok: false,
+        model,
+        detail: err instanceof Error ? err.message : "Network error",
+      };
+    }
+  }
+
+  const reply = await generateBotReply("aria", [], "hi");
+  return { provider, ok: Boolean(reply), detail: "Checked via generateBotReply" };
 }
 
 async function tryGeminiReply(
@@ -386,7 +439,8 @@ async function tryOpenAiCompatibleReply(
       });
 
       if (!response.ok) {
-        console.warn(`AI bot request failed (${baseUrl} / ${model}): ${response.status}`);
+        const errBody = await response.text().catch(() => "");
+        console.warn(`AI bot request failed (${baseUrl} / ${model}): ${response.status} ${errBody.slice(0, 200)}`);
         continue;
       }
       const data = (await response.json()) as {
@@ -412,25 +466,32 @@ export async function generateBotReply(
     return "I can't engage with that topic. I'm here for safe, consensual 18+ conversation only.";
   }
 
+  const customKey = cleanEnv(process.env.AI_BOT_API_KEY);
+  const nvidiaKey = cleanEnv(process.env.NVIDIA_API_KEY);
+  const groqKey = cleanEnv(process.env.GROQ_API_KEY);
+  const openRouterKey = cleanEnv(process.env.OPENROUTER_API_KEY);
+  const openAiKey = cleanEnv(process.env.OPENAI_API_KEY);
+  const xaiKey = cleanEnv(process.env.XAI_API_KEY);
+
   // 1. Custom OpenAI-compatible override
-  if (process.env.AI_BOT_API_KEY) {
-    const baseUrl = process.env.AI_BOT_BASE_URL ?? "https://api.openai.com/v1";
-    const models = [process.env.AI_BOT_MODEL ?? "gpt-4o-mini"];
-    const reply = await tryOpenAiCompatibleReply(baseUrl, process.env.AI_BOT_API_KEY, models, persona, history, latestUserMessage);
+  if (customKey) {
+    const baseUrl = cleanEnv(process.env.AI_BOT_BASE_URL) ?? "https://api.openai.com/v1";
+    const models = [cleanEnv(process.env.AI_BOT_MODEL) ?? "gpt-4o-mini"];
+    const reply = await tryOpenAiCompatibleReply(baseUrl, customKey, models, persona, history, latestUserMessage);
     if (reply) return reply;
   }
 
   // 2. NVIDIA NIM (free developer API key from build.nvidia.com)
-  if (process.env.NVIDIA_API_KEY) {
+  if (nvidiaKey) {
     const nvidiaModels = [
-      process.env.NVIDIA_BOT_MODEL,
+      cleanEnv(process.env.NVIDIA_BOT_MODEL),
       "meta/llama-3.3-70b-instruct",
       "meta/llama-3.1-70b-instruct",
       "meta/llama-3.1-8b-instruct",
     ].filter((m): m is string => Boolean(m));
     const reply = await tryOpenAiCompatibleReply(
       "https://integrate.api.nvidia.com/v1",
-      process.env.NVIDIA_API_KEY,
+      nvidiaKey,
       nvidiaModels,
       persona,
       history,
@@ -440,15 +501,15 @@ export async function generateBotReply(
   }
 
   // 3. Groq (free fast inference from console.groq.com)
-  if (process.env.GROQ_API_KEY) {
+  if (groqKey) {
     const groqModels = [
-      process.env.GROQ_BOT_MODEL,
+      cleanEnv(process.env.GROQ_BOT_MODEL),
       "llama-3.3-70b-versatile",
       "llama-3.1-8b-instant",
     ].filter((m): m is string => Boolean(m));
     const reply = await tryOpenAiCompatibleReply(
       "https://api.groq.com/openai/v1",
-      process.env.GROQ_API_KEY,
+      groqKey,
       groqModels,
       persona,
       history,
@@ -458,14 +519,14 @@ export async function generateBotReply(
   }
 
   // 4. OpenRouter
-  if (process.env.OPENROUTER_API_KEY) {
+  if (openRouterKey) {
     const orModels = [
-      process.env.OPENROUTER_BOT_MODEL,
+      cleanEnv(process.env.OPENROUTER_BOT_MODEL),
       "meta-llama/llama-3.3-70b-instruct:free",
     ].filter((m): m is string => Boolean(m));
     const reply = await tryOpenAiCompatibleReply(
       "https://openrouter.ai/api/v1",
-      process.env.OPENROUTER_API_KEY,
+      openRouterKey,
       orModels,
       persona,
       history,
@@ -475,22 +536,22 @@ export async function generateBotReply(
   }
 
   // 5. OpenAI / xAI
-  if (process.env.OPENAI_API_KEY) {
+  if (openAiKey) {
     const reply = await tryOpenAiCompatibleReply(
       "https://api.openai.com/v1",
-      process.env.OPENAI_API_KEY,
-      [process.env.AI_BOT_MODEL ?? "gpt-4o-mini"],
+      openAiKey,
+      [cleanEnv(process.env.AI_BOT_MODEL) ?? "gpt-4o-mini"],
       persona,
       history,
       latestUserMessage,
     );
     if (reply) return reply;
   }
-  if (process.env.XAI_API_KEY) {
+  if (xaiKey) {
     const reply = await tryOpenAiCompatibleReply(
       "https://api.x.ai/v1",
-      process.env.XAI_API_KEY,
-      [process.env.AI_BOT_MODEL ?? "grok-3-mini"],
+      xaiKey,
+      [cleanEnv(process.env.AI_BOT_MODEL) ?? "grok-3-mini"],
       persona,
       history,
       latestUserMessage,
