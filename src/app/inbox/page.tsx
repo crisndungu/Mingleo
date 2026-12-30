@@ -234,9 +234,8 @@ export default function InboxPage() {
       setMessage("");
       setReplyTarget(null);
       setBusy(true);
-      setBotTyping(true);
       setError("");
-      // Optimistically show the user's message right away while the reply is composed
+      // Optimistically show the user's message right away
       setBotMessages((prev) => [
         ...prev,
         {
@@ -249,31 +248,38 @@ export default function InboxPage() {
         },
       ]);
       const clientTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const typingPauseTimer = window.setTimeout(() => setBotTyping(true), 750);
       try {
-        const [response] = await Promise.all([
-          fetch("/api/bot/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              persona: selectedBot,
-              message: outgoing,
-              replyToId: activeReply?.id ?? null,
-              timeZone: clientTimeZone,
-            }),
+        const startedAt = Date.now();
+        const response = await fetch("/api/bot/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            persona: selectedBot,
+            message: outgoing,
+            replyToId: activeReply?.id ?? null,
+            timeZone: clientTimeZone,
           }),
-          new Promise((resolve) =>
-            window.setTimeout(resolve, Math.min(2800, Math.max(1200, 900 + outgoing.length * 18))),
-          ),
-        ]);
+        });
         const data = (await response.json()) as { messages?: BotMessage[]; error?: string };
         if (!response.ok) {
           setError(data.error ?? "Your message could not be sent.");
           return;
         }
-        setBotMessages(data.messages ?? []);
+        const nextMessages = data.messages ?? [];
+        const latestBotReply = [...nextMessages].reverse().find((m) => m.senderRole === "bot")?.body ?? "";
+        // Human reading + typing cadence scaled to reply length (2.6s to 7.2s total)
+        const targetDelayMs = Math.min(7200, Math.max(2600, 1600 + latestBotReply.length * 34));
+        const remainingMs = targetDelayMs - (Date.now() - startedAt);
+        if (remainingMs > 0) {
+          setBotTyping(true);
+          await new Promise((resolve) => window.setTimeout(resolve, remainingMs));
+        }
+        setBotMessages(nextMessages);
       } catch {
         setError("We couldn’t reach Mingleo. Check your connection and try again.");
       } finally {
+        window.clearTimeout(typingPauseTimer);
         setBotTyping(false);
         setBusy(false);
       }
