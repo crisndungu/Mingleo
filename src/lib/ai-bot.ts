@@ -341,12 +341,13 @@ async function getGroqCandidateModels(groqKey: string): Promise<string[]> {
   const preferred = [
     cleanEnv(process.env.GROQ_BOT_MODEL),
     "llama-3.3-70b-versatile",
-    "llama-3.1-8b-instant",
-    "meta-llama/llama-4-scout-17b-16e-instruct",
     "meta-llama/llama-4-maverick-17b-128e-instruct",
+    "meta-llama/llama-4-scout-17b-16e-instruct",
+    "llama-3.1-8b-instant",
+    "qwen/qwen3.8-27b",
+    "qwen/qwen3-32b",
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
-    "qwen/qwen3-32b",
   ].filter((m): m is string => Boolean(m));
 
   const now = Date.now();
@@ -573,6 +574,16 @@ async function tryGeminiReply(
   return null;
 }
 
+const modelRefusalPattern =
+  /^(i['’]?m sorry,?\s+but i (can['’]?t|cannot) (continue|help|assist|comply|engage)|i (can['’]?t|cannot) (continue|fulfill|assist) with that)/i;
+
+function sanitizeModelReply(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  if (!cleaned || modelRefusalPattern.test(cleaned)) return null;
+  return cleaned;
+}
+
 async function tryOpenAiCompatibleReply(
   baseUrl: string,
   apiKey: string,
@@ -615,7 +626,7 @@ async function tryOpenAiCompatibleReply(
       const data = (await response.json()) as {
         choices?: { message?: { content?: string } }[];
       };
-      const reply = data.choices?.[0]?.message?.content?.trim();
+      const reply = sanitizeModelReply(data.choices?.[0]?.message?.content);
       if (reply) return reply;
     } catch (err) {
       console.warn(`AI bot error (${baseUrl} / ${model}):`, err);
