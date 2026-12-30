@@ -60,5 +60,50 @@ export async function GET() {
     ORDER BY u.created_at DESC, u.id DESC`,
   );
 
-  return NextResponse.json({ reports, users });
+  const content = await db.queryAll(
+    `SELECT
+      c.id,
+      c.creator_id AS "creatorId",
+      u.display_name AS "creatorName",
+      u.email AS "creatorEmail",
+      c.title,
+      c.caption,
+      c.media_type AS "mediaType",
+      c.is_view_once AS "isViewOnce",
+      c.price_usd AS "priceUsd",
+      c.created_at AS "createdAt"
+    FROM creator_content c
+    JOIN users u ON u.id = c.creator_id
+    ORDER BY c.created_at DESC, c.id DESC
+    LIMIT 100`,
+  );
+
+  const conversations = await db.queryAll(
+    `SELECT
+      cv.id,
+      cv.kind,
+      cv.status,
+      cv.admin_warning AS "adminWarning",
+      cv.admin_warned_at AS "adminWarnedAt",
+      cv.created_at AS "createdAt",
+      m.id AS "memberId",
+      m.display_name AS "memberName",
+      m.email AS "memberEmail",
+      cp.id AS "companionId",
+      cp.display_name AS "companionName",
+      cp.email AS "companionEmail",
+      (SELECT COUNT(*) FROM messages msg WHERE msg.conversation_id = cv.id) AS "messageCount",
+      (SELECT COUNT(*) FROM messages msg WHERE msg.conversation_id = cv.id AND msg.image_key IS NOT NULL) AS "imageCount",
+      (SELECT COUNT(*) FROM reports r WHERE r.conversation_id = cv.id) AS "reportCount"
+    FROM conversations cv
+    JOIN users m ON m.id = cv.member_id
+    JOIN users cp ON cp.id = cv.companion_id
+    ORDER BY
+      CASE WHEN cv.admin_warning IS NOT NULL THEN 0 ELSE 1 END,
+      (SELECT COUNT(*) FROM reports r WHERE r.conversation_id = cv.id) DESC,
+      cv.id DESC
+    LIMIT 100`,
+  );
+
+  return NextResponse.json({ reports, users, content, conversations });
 }

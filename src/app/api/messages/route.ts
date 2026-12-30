@@ -46,6 +46,7 @@ export async function GET(request: Request) {
     messages,
     conversationId: conversation.id,
     conversationKind: conversation.kind,
+    adminWarning: (conversation as { admin_warning?: string | null }).admin_warning ?? null,
     memberCompleted: Boolean(conversation.member_completed),
     companionCompleted: Boolean(conversation.companion_completed),
   });

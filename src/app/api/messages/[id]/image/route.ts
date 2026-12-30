@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAdminUser } from "@/lib/admin";
 import { getCurrentUser } from "@/lib/auth";
 import { decryptPrivateMedia } from "@/lib/intasend";
 import { readPrivateMedia } from "@/lib/private-media";
@@ -38,7 +39,7 @@ export async function GET(
   if (!row || !row.imageKey) {
     return NextResponse.json({ error: "Image not found." }, { status: 404 });
   }
-  if (user.id !== row.memberId && user.id !== row.companionId && !user.is_admin) {
+  if (user.id !== row.memberId && user.id !== row.companionId && !isAdminUser(user)) {
     return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   }
 

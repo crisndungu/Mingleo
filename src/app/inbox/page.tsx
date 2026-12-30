@@ -37,6 +37,7 @@ type MessageResponse = {
   error?: string;
   conversationId?: number | null;
   conversationKind?: "companion" | "escort";
+  adminWarning?: string | null;
   memberCompleted?: boolean;
   companionCompleted?: boolean;
 };
@@ -108,6 +109,7 @@ export default function InboxPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [conversationKind, setConversationKind] = useState<"companion" | "escort">("companion");
+  const [adminWarning, setAdminWarning] = useState<string | null>(null);
   const [memberCompleted, setMemberCompleted] = useState(false);
   const [companionCompleted, setCompanionCompleted] = useState(false);
   const [completionNotice, setCompletionNotice] = useState("");
@@ -176,6 +178,7 @@ export default function InboxPage() {
           setMessages(data.messages ?? []);
           setConversationId(data.conversationId ?? null);
           setConversationKind(data.conversationKind ?? "companion");
+          setAdminWarning(data.adminWarning ?? null);
           setMemberCompleted(Boolean(data.memberCompleted));
           setCompanionCompleted(Boolean(data.companionCompleted));
           setError("");
@@ -608,6 +611,11 @@ export default function InboxPage() {
                   <div className="chat-messages"><div className="chat-empty">{error}<br /><CheckoutButton personId={person.id} label="Pay $5 to start conversation" /></div></div>
                 ) : (
                   <>
+                    {adminWarning && (
+                      <div className="form-error" style={{ padding: "9px 14px", background: "#fff0f0", borderBottom: "1px solid #f0c5c5", margin: 0 }} role="alert">
+                        <strong>Moderation warning:</strong> {adminWarning}
+                      </div>
+                    )}
                     <div className="chat-messages" ref={messagesBoxRef} aria-live="polite">
                       {messages.length ? messages.map((item) => (
                         <div

@@ -337,6 +337,8 @@ async function ensurePgSchema(): Promise<void> {
       `);
       await pool.query(`
         ALTER TABLE users ADD COLUMN IF NOT EXISTS gender TEXT NOT NULL DEFAULT 'unspecified';
+        ALTER TABLE conversations ADD COLUMN IF NOT EXISTS admin_warning TEXT;
+        ALTER TABLE conversations ADD COLUMN IF NOT EXISTS admin_warned_at TIMESTAMPTZ;
         ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id INTEGER;
         ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_snippet TEXT;
         ALTER TABLE messages ADD COLUMN IF NOT EXISTS image_key TEXT;
@@ -628,6 +630,12 @@ function getSqlite(): Database.Database {
   const convColumns = sqlite.prepare("PRAGMA table_info(conversations)").all() as { name: string }[];
   if (!convColumns.some((column) => column.name === "kind")) {
     sqlite.exec("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'companion'");
+  }
+  if (!convColumns.some((column) => column.name === "admin_warning")) {
+    sqlite.exec("ALTER TABLE conversations ADD COLUMN admin_warning TEXT");
+  }
+  if (!convColumns.some((column) => column.name === "admin_warned_at")) {
+    sqlite.exec("ALTER TABLE conversations ADD COLUMN admin_warned_at TEXT");
   }
   for (const table of ["messages", "bot_messages"] as const) {
     const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];

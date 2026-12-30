@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Ban, CheckCircle2, Eye, ShieldAlert, ShieldCheck, ShieldX, UserCheck } from "lucide-react";
+import { AlertTriangle, Ban, CheckCircle2, Eye, Film, MessageSquare, ShieldAlert, ShieldCheck, ShieldX, Trash2, UserCheck } from "lucide-react";
 import VerifiedBadge from "@/components/VerifiedBadge";
 
 type AdminReport = {
@@ -43,15 +43,61 @@ type AdminUser = {
   reportCount: number;
 };
 
+type AdminContentItem = {
+  id: number;
+  creatorId: number;
+  creatorName: string;
+  creatorEmail: string;
+  title: string;
+  caption: string;
+  mediaType: "image" | "video";
+  isViewOnce: number;
+  priceUsd: number;
+  createdAt: string;
+};
+
+type AdminConversation = {
+  id: number;
+  kind: string;
+  status: string;
+  adminWarning: string | null;
+  adminWarnedAt: string | null;
+  createdAt: string;
+  memberId: number;
+  memberName: string;
+  memberEmail: string;
+  companionId: number;
+  companionName: string;
+  companionEmail: string;
+  messageCount: number;
+  imageCount: number;
+  reportCount: number;
+};
+
+type AdminChatMessage = {
+  id: number;
+  senderId: number;
+  senderName: string;
+  body: string;
+  imageKey: string | null;
+  replyToSnippet: string | null;
+  createdAt: string;
+};
+
 export default function AdminConsole() {
-  const [tab, setTab] = useState<"reports" | "users">("reports");
+  const [tab, setTab] = useState<"reports" | "users" | "content" | "chats">("reports");
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [content, setContent] = useState<AdminContentItem[]>([]);
+  const [conversations, setConversations] = useState<AdminConversation[]>([]);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | "pending_verification" | "creator" | "escort" | "companion" | "banned">("all");
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [evidenceUrl, setEvidenceUrl] = useState<string | null>(null);
+  const [mediaPreview, setMediaPreview] = useState<{ url: string; mediaType: "image" | "video"; title: string } | null>(null);
+  const [inspectedChat, setInspectedChat] = useState<{ conversation: AdminConversation; messages: AdminChatMessage[] } | null>(null);
+  const [warningDraft, setWarningDraft] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -60,11 +106,15 @@ export default function AdminConsole() {
     const result = (await response.json()) as {
       reports?: AdminReport[];
       users?: AdminUser[];
+      content?: AdminContentItem[];
+      conversations?: AdminConversation[];
       error?: string;
     };
     if (!response.ok) throw new Error(result.error ?? "Admin overview could not be loaded.");
     setReports(result.reports ?? []);
     setUsers(result.users ?? []);
+    setContent(result.content ?? []);
+    setConversations(result.conversations ?? []);
   }
 
   useEffect(() => {
@@ -74,12 +124,16 @@ export default function AdminConsole() {
         const result = (await response.json()) as {
           reports?: AdminReport[];
           users?: AdminUser[];
+          content?: AdminContentItem[];
+          conversations?: AdminConversation[];
           error?: string;
         };
         if (!response.ok) throw new Error(result.error ?? "Admin overview could not be loaded.");
         if (active) {
           setReports(result.reports ?? []);
           setUsers(result.users ?? []);
+          setContent(result.content ?? []);
+          setConversations(result.conversations ?? []);
         }
       })
       .catch((loadError: unknown) => {
@@ -181,6 +235,65 @@ export default function AdminConsole() {
     }
   }
 
+  async function deleteContentItem(contentId: number) {
+    setError("");
+    setNotice("");
+    setBusyKey(`content-${contentId}`);
+    try {
+      const response = await fetch(`/api/admin/content/${contentId}`, { method: "DELETE" });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Post could not be removed.");
+      await loadOverview();
+      setNotice("Post removed.");
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Post could not be removed.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function openConversationInspector(conv: AdminConversation) {
+    setError("");
+    setBusyKey(`chat-${conv.id}`);
+    try {
+      const response = await fetch(`/api/admin/conversations/${conv.id}`, { cache: "no-store" });
+      const result = (await response.json()) as { messages?: AdminChatMessage[]; error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Inbox could not be loaded.");
+      setInspectedChat({ conversation: conv, messages: result.messages ?? [] });
+      setWarningDraft(conv.adminWarning ?? "");
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Inbox could not be loaded.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function sendConversationWarning(conversationId: number, warningText: string) {
+    setError("");
+    setNotice("");
+    setBusyKey(`warn-${conversationId}`);
+    try {
+      const response = await fetch(`/api/admin/conversations/${conversationId}/warn`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ warning: warningText }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Warning could not be saved.");
+      await loadOverview();
+      setInspectedChat((prev) =>
+        prev && prev.conversation.id === conversationId
+          ? { ...prev, conversation: { ...prev.conversation, adminWarning: warningText || null } }
+          : prev,
+      );
+      setNotice(warningText ? "Warning sent to this inbox." : "Warning cleared.");
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Warning could not be saved.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   if (loading) return <p className="loading-note">Loading moderation console…</p>;
 
   const openCount = reports.filter((report) => report.status === "open").length;
@@ -238,6 +351,24 @@ export default function AdminConsole() {
           onClick={() => setTab("users")}
         >
           <Ban size={14} /> Users, Creators & Escorts ({users.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "content"}
+          className={`admin-tab ${tab === "content" ? "is-active" : ""}`}
+          onClick={() => setTab("content")}
+        >
+          <Film size={14} /> Content & Media ({content.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "chats"}
+          className={`admin-tab ${tab === "chats" ? "is-active" : ""}`}
+          onClick={() => setTab("chats")}
+        >
+          <MessageSquare size={14} /> Inboxes & Warnings ({conversations.length})
         </button>
         <button
           type="button"
@@ -309,6 +440,93 @@ export default function AdminConsole() {
                       )}
                     </>
                   )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      ) : tab === "content" ? (
+        content.length === 0 ? (
+          <div className="empty-state">No creator photos or videos have been posted yet.</div>
+        ) : (
+          <div className="admin-list">
+            {content.map((post) => (
+              <article className="admin-card" key={post.id}>
+                <div className="admin-card-top">
+                  <div className="studio-badges">
+                    <span className="profile-badge">{post.mediaType === "video" ? "Video" : "Photo"}</span>
+                    {post.isViewOnce === 1 && <span className="profile-badge profile-badge-warn">View once</span>}
+                    <span className="profile-badge profile-badge-muted">${post.priceUsd}</span>
+                  </div>
+                  <span className="studio-meta">Post #{post.id} · {post.createdAt}</span>
+                </div>
+                <p className="admin-report-parties">
+                  <strong>{post.title}</strong> by {post.creatorName} ({post.creatorEmail})
+                </p>
+                {post.caption && <p className="admin-report-details">{post.caption}</p>}
+                <div className="studio-card-actions">
+                  <button
+                    type="button"
+                    className="profile-chip-btn"
+                    onClick={() =>
+                      setMediaPreview({
+                        url: `/api/admin/content/${post.id}`,
+                        mediaType: post.mediaType,
+                        title: `${post.title} — ${post.creatorName}`,
+                      })
+                    }
+                  >
+                    <Eye size={13} /> Inspect {post.mediaType}
+                  </button>
+                  <button
+                    type="button"
+                    className="profile-chip-btn profile-chip-danger"
+                    disabled={busyKey === `content-${post.id}`}
+                    onClick={() => void deleteContentItem(post.id)}
+                  >
+                    <Trash2 size={13} /> Remove post
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      ) : tab === "chats" ? (
+        conversations.length === 0 ? (
+          <div className="empty-state">No conversations exist yet.</div>
+        ) : (
+          <div className="admin-list">
+            {conversations.map((conv) => (
+              <article className="admin-card" key={conv.id}>
+                <div className="admin-card-top">
+                  <div className="studio-badges">
+                    <span className="profile-badge">{conv.kind}</span>
+                    <span className="profile-badge profile-badge-muted">{conv.status}</span>
+                    {conv.adminWarning && <span className="profile-badge profile-badge-danger">Warned</span>}
+                    {conv.reportCount > 0 && (
+                      <span className="profile-badge profile-badge-warn">{conv.reportCount} report{conv.reportCount === 1 ? "" : "s"}</span>
+                    )}
+                  </div>
+                  <span className="studio-meta">
+                    Chat #{conv.id} · {conv.messageCount} msgs · {conv.imageCount} photos
+                  </span>
+                </div>
+                <p className="admin-report-parties">
+                  <strong>{conv.memberName}</strong> ({conv.memberEmail}) ↔{" "}
+                  <strong>{conv.companionName}</strong> ({conv.companionEmail})
+                </p>
+                {conv.adminWarning && (
+                  <p className="form-error">Active warning: {conv.adminWarning}</p>
+                )}
+                <div className="studio-card-actions">
+                  <button
+                    type="button"
+                    className="profile-chip-btn"
+                    disabled={busyKey === `chat-${conv.id}`}
+                    onClick={() => void openConversationInspector(conv)}
+                  >
+                    <Eye size={13} /> Open inbox & warn
+                  </button>
                 </div>
               </article>
             ))}
@@ -434,6 +652,101 @@ export default function AdminConsole() {
             <button className="creator-viewer-close" onClick={() => setEvidenceUrl(null)}>Close</button>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={evidenceUrl} alt="Submitted report screenshot proof" />
+          </div>
+        </div>
+      )}
+
+      {mediaPreview && (
+        <div
+          className="creator-viewer"
+          role="dialog"
+          aria-modal="true"
+          aria-label={mediaPreview.title}
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setMediaPreview(null); }}
+        >
+          <div className="creator-viewer-panel">
+            <button className="creator-viewer-close" onClick={() => setMediaPreview(null)}>Close</button>
+            {mediaPreview.mediaType === "video" ? (
+              <video src={mediaPreview.url} controls autoPlay playsInline style={{ maxWidth: "100%", maxHeight: "75vh" }} />
+            ) : (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={mediaPreview.url} alt={mediaPreview.title} />
+            )}
+          </div>
+        </div>
+      )}
+
+      {inspectedChat && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setInspectedChat(null); }}
+        >
+          <div className="modal-panel" style={{ maxWidth: 640, maxHeight: "85vh", display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h2 style={{ margin: 0 }}>
+                {inspectedChat.conversation.memberName} ↔ {inspectedChat.conversation.companionName}
+              </h2>
+              <button type="button" className="profile-chip-btn" onClick={() => setInspectedChat(null)}>Close</button>
+            </div>
+            <div style={{ overflowY: "auto", maxHeight: "42vh", display: "flex", flexDirection: "column", gap: 8, padding: 10, border: "1px solid #e6e0d5", background: "#fffdf8" }}>
+              {inspectedChat.messages.length === 0 ? (
+                <p style={{ margin: 0, color: "#74746a" }}>No messages in this conversation yet.</p>
+              ) : (
+                inspectedChat.messages.map((msg) => (
+                  <div key={msg.id} style={{ padding: "8px 10px", background: "#f4f0e8", borderRadius: 6, fontSize: 12.5 }}>
+                    <div style={{ fontWeight: 700, fontSize: 11, color: "#54574e", marginBottom: 3 }}>
+                      {msg.senderName} · {msg.createdAt}
+                    </div>
+                    {msg.imageKey && (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={`/api/messages/${msg.id}/image`}
+                        alt="Chat attachment"
+                        style={{ maxWidth: 220, maxHeight: 180, borderRadius: 6, marginBottom: 4, display: "block" }}
+                      />
+                    )}
+                    {msg.body && <div>{msg.body}</div>}
+                  </div>
+                ))
+              )}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <label style={{ fontSize: 12, fontWeight: 600 }}>
+                Admin moderation warning (shown in both participants’ inbox)
+                <input
+                  type="text"
+                  maxLength={300}
+                  placeholder="e.g. Do not share off-platform contact details or phone numbers."
+                  value={warningDraft}
+                  onChange={(event) => setWarningDraft(event.target.value)}
+                  style={{ width: "100%", marginTop: 4, padding: "8px 10px", border: "1px solid #ded9cf" }}
+                />
+              </label>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="profile-chip-btn profile-chip-danger-solid"
+                  disabled={busyKey === `warn-${inspectedChat.conversation.id}`}
+                  onClick={() => void sendConversationWarning(inspectedChat.conversation.id, warningDraft)}
+                >
+                  <AlertTriangle size={13} /> {warningDraft.trim() ? "Send / update warning" : "Clear warning"}
+                </button>
+                {inspectedChat.conversation.adminWarning && (
+                  <button
+                    type="button"
+                    className="profile-chip-btn"
+                    disabled={busyKey === `warn-${inspectedChat.conversation.id}`}
+                    onClick={() => {
+                      setWarningDraft("");
+                      void sendConversationWarning(inspectedChat.conversation.id, "");
+                    }}
+                  >
+                    Clear warning
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
