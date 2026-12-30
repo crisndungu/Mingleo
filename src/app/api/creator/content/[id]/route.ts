@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { removePrivateMedia } from "@/lib/private-media";
-import { containsPhoneNumber } from "@/lib/safety";
+import { containsContactDetails } from "@/lib/safety";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -67,11 +67,14 @@ export async function PATCH(
   const isRegisteredEscort = Boolean(
     await db.queryOne("SELECT 1 FROM creator_profiles WHERE user_id = ? AND escort_enabled = 1", [user.id]),
   );
-  if (!isRegisteredEscort && (containsPhoneNumber(title) || containsPhoneNumber(preview))) {
-    return NextResponse.json(
-      { error: "Creators cannot share phone numbers in posts unless also registered as an escort." },
-      { status: 400 },
-    );
+  if (!isRegisteredEscort) {
+    const blockedKind = containsContactDetails(title) ?? containsContactDetails(preview);
+    if (blockedKind) {
+      return NextResponse.json(
+        { error: `${blockedKind} cannot be shared in posts unless also registered as an escort.` },
+        { status: 400 },
+      );
+    }
   }
 
   await db.execute(

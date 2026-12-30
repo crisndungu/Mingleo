@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { getGuestToken } from "@/lib/guest";
 import { encryptPrivateMedia } from "@/lib/intasend";
 import { maximumUploadBytes, removePrivateMedia, savePrivateMedia } from "@/lib/private-media";
-import { containsPhoneNumber } from "@/lib/safety";
+import { containsContactDetails } from "@/lib/safety";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -187,11 +187,14 @@ export async function POST(request: Request) {
   if (!title || title.length > 80 || preview.length > 240) {
     return NextResponse.json({ error: "Add a title (up to 80 characters) and a short preview (up to 240)." }, { status: 400 });
   }
-  if (!profile.escort_enabled && (containsPhoneNumber(title) || containsPhoneNumber(preview))) {
-    return NextResponse.json(
-      { error: "Creators cannot share phone numbers in posts unless also registered as an escort." },
-      { status: 400 },
-    );
+  if (!profile.escort_enabled) {
+    const blockedKind = containsContactDetails(title) ?? containsContactDetails(preview);
+    if (blockedKind) {
+      return NextResponse.json(
+        { error: `${blockedKind} cannot be shared in creator posts unless also registered as an escort.` },
+        { status: 400 },
+      );
+    }
   }
   if (priceKes === null || !Number.isSafeInteger(priceKes) || priceKes < 10 || priceKes > 100_000) {
     return NextResponse.json({ error: "Set a price for this post between KES 10 and KES 100,000." }, { status: 400 });

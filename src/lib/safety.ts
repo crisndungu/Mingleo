@@ -14,6 +14,38 @@ export function containsPhoneNumber(text: string): boolean {
   return false;
 }
 
+const SOCIAL_PLATFORM_PATTERN =
+  /\b(instagram|insta|ig|whatsapp|watsapp|whatapp|whatsap|wa\.me|telegram|t\.me|snapchat|snap|tiktok|onlyfans|twitter|facebook|fb|signal|viber|wechat|discord|skype|threads|kik|line)\b/i;
+const CONTACT_PHRASE_PATTERN =
+  /\b(dm\s+me\s+on|text\s+me\s+on|call\s+me\s+on|reach\s+me\s+on|find\s+me\s+on|add\s+me\s+on|hit\s+me\s+up\s+on|my\s+username|my\s+handle|my\s+number|phone\s+number|email\s+me)\b/i;
+const EMAIL_PATTERN = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i;
+const URL_PATTERN = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|io|ke|co\.ke|me|link|ly|app)\b)/i;
+const HANDLE_PATTERN = /(?:^|\s)@[a-z0-9._]{2,30}/i;
+
+export function containsContactDetails(text: string): string | null {
+  const normalized = text.trim();
+  if (!normalized) return null;
+  if (containsPhoneNumber(normalized)) {
+    return "Phone numbers";
+  }
+  if (EMAIL_PATTERN.test(normalized)) {
+    return "Email addresses";
+  }
+  if (URL_PATTERN.test(normalized)) {
+    return "Links and websites";
+  }
+  if (HANDLE_PATTERN.test(normalized)) {
+    return "Social usernames or @handles";
+  }
+  if (SOCIAL_PLATFORM_PATTERN.test(normalized)) {
+    return "Social media platforms (Instagram, WhatsApp, Telegram, Snapchat, TikTok, etc.)";
+  }
+  if (CONTACT_PHRASE_PATTERN.test(normalized)) {
+    return "Off-platform contact requests";
+  }
+  return null;
+}
+
 export function detectImageExtension(type: string, bytes: Buffer): "jpg" | "png" | "webp" | null {
   if (type === "image/jpeg" && bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return "jpg";
@@ -73,14 +105,23 @@ export function getPhotoScannerProvider(): string {
 export async function scanImageForContactDetails(
   bytes: Buffer,
   mimeType: string,
-): Promise<{ scanned: boolean; hasContactDetails: boolean; reason?: string }> {
+): Promise<{ scanned: boolean; hasContactDetails: boolean; reason?: string; errorDetail?: string }> {
   const base64 = bytes.toString("base64");
+  let lastError = "";
 
   // 1. Gemini multimodal vision (free tier via GEMINI_API_KEY)
   const geminiKey = cleanKey(process.env.GEMINI_API_KEY);
   if (geminiKey) {
-    for (const model of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
+    for (const model of ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]) {
       try {
+        const generationConfig: Record<string, unknown> = {
+          temperature: 0,
+          maxOutputTokens: 256,
+          responseMimeType: "application/json",
+        };
+        if (model.startsWith("gemini-2.5")) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
           {
@@ -101,19 +142,26 @@ export async function scanImageForContactDetails(
                 { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_ONLY_HIGH" },
                 { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_ONLY_HIGH" },
               ],
-              generationConfig: { temperature: 0, maxOutputTokens: 120 },
+              generationConfig,
             }),
             cache: "no-store",
           },
         );
-        if (!res.ok) continue;
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => "");
+          lastError = `Gemini ${model} HTTP ${res.status}: ${errBody.slice(0, 180)}`;
+          console.warn(lastError);
+          continue;
+        }
         const data = (await res.json()) as {
           candidates?: { content?: { parts?: { text?: string }[] } }[];
         };
-        const parsed = parseContactScanJson(data.candidates?.[0]?.content?.parts?.[0]?.text);
+        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        const parsed = parseContactScanJson(rawText);
         if (parsed) return { scanned: true, ...parsed };
-      } catch {
-        // try next
+        lastError = `Gemini ${model} returned unparseable output: ${(rawText ?? "").slice(0, 120)}`;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : "Gemini fetch failed";
       }
     }
   }
@@ -276,5 +324,21 @@ export async function scanImageForContactDetails(
     }
   }
 
-  return { scanned: false, hasContactDetails: false };
+  return { scanned: false, hasContactDetails: false, errorDetail: lastError || "No vision provider succeeded." };
+}
+
+export async function diagnosePhotoScanner() {
+  const provider = getPhotoScannerProvider();
+  // 1x1 transparent PNG
+  const samplePng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+    "base64",
+  );
+  const result = await scanImageForContactDetails(samplePng, "image/png");
+  return {
+    provider,
+    scanned: result.scanned,
+    hasContactDetails: result.hasContactDetails,
+    detail: result.errorDetail ?? result.reason,
+  };
 }

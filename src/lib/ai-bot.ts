@@ -503,14 +503,14 @@ function buildSystemPrompt(persona: BotPersona, context?: BotUserContext): strin
 
   let genderRule = "";
   if (context?.userGender === "male") {
-    genderRule = ` IMPORTANT: The user you are chatting with is a MAN (male).${nameHint} Flirt with and address him as a man (he/him, male anatomy/perspective) — NEVER refer to him as female or assume female anatomy.`;
+    genderRule = ` STRICT GENDER RULE: You are ${persona.name} (${persona.gender}), and the person texting you is a MAN (male).${nameHint} Always flirt with him as a man, use male perspective/anatomy when teasing, and NEVER speak to him as if he were a woman.`;
   } else if (context?.userGender === "female") {
-    genderRule = ` IMPORTANT: The user you are chatting with is a WOMAN (female).${nameHint} Flirt with and address her as a woman (she/her, female anatomy/perspective) — NEVER refer to her as male or assume male anatomy.`;
+    genderRule = ` STRICT GENDER RULE: You are ${persona.name} (${persona.gender}), and the person texting you is a WOMAN (female).${nameHint} Always flirt with her as a woman, use female perspective/anatomy when teasing, and NEVER speak to her as if she were a man.`;
   } else if (nameHint) {
     genderRule = nameHint;
   }
 
-  return `${persona.systemPrompt}${genderRule} CONTEXT: The user is in ${locationText} and their current local time is ${localTime}. Use their time of day naturally when greeting or flirting (for example, don't say 'good night' if it is morning for them — match morning, afternoon, evening, or late-night energy). Pay close attention to the conversation history so you remember what you already discussed, pick up right where you left off, and respond directly when they reply to or reference an earlier message.`;
+  return `${persona.systemPrompt} FLIRT STYLE: Be bold, cheeky, playful, sensual, and teasing right back. Don't be dry or generic; tease them specifically about what they just said, ask daring follow-up questions, and match their heat. CONTEXT: The user is in ${locationText} and their current local time is ${localTime}. Use their time of day naturally when greeting or flirting (never say 'good night' if it is morning for them). Pay close attention to the conversation history so you remember what you already discussed and pick up right where you left off.${genderRule}`;
 }
 
 async function tryGeminiReply(
@@ -619,7 +619,7 @@ async function tryOpenAiCompatibleReply(
           model,
           messages,
           max_tokens: 220,
-          temperature: 0.85,
+          temperature: 0.95,
         }),
         cache: "no-store",
       });

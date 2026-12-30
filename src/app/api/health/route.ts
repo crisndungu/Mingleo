@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { diagnoseBotProvider, getActiveBotProvider } from "@/lib/ai-bot";
-import { getPhotoScannerProvider } from "@/lib/safety";
+import { diagnosePhotoScanner, getPhotoScannerProvider } from "@/lib/safety";
 import db, { isPostgres } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -10,13 +10,16 @@ export async function GET(request: Request) {
   try {
     await db.queryOne("SELECT 1 AS ok");
     const checkBot = new URL(request.url).searchParams.get("checkBot") === "1";
-    const botDiag = checkBot ? await diagnoseBotProvider() : undefined;
+    const [botDiag, photoDiag] = checkBot
+      ? await Promise.all([diagnoseBotProvider(), diagnosePhotoScanner()])
+      : [undefined, undefined];
     return NextResponse.json({
       ok: true,
       backend: isPostgres ? "postgres" : "sqlite",
       botProvider: getActiveBotProvider(),
       photoScanner: getPhotoScannerProvider(),
       ...(botDiag ? { botDiag } : {}),
+      ...(photoDiag ? { photoDiag } : {}),
     });
   } catch (error) {
     const code =

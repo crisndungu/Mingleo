@@ -107,6 +107,7 @@ export default function InboxPage() {
   const [botMessages, setBotMessages] = useState<BotMessage[]>([]);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [currentUserRole, setCurrentUserRole] = useState<"member" | "companion" | null>(null);
+  const [currentUserGender, setCurrentUserGender] = useState<string>("unspecified");
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [conversationKind, setConversationKind] = useState<"companion" | "escort">("companion");
@@ -143,8 +144,10 @@ export default function InboxPage() {
     ]).then(([contacts, session]) => {
       setCurrentUserId(session.user?.id ?? null);
       setCurrentUserRole(session.user?.role ?? null);
+      const userGender = session.user?.gender ?? "unspecified";
+      setCurrentUserGender(userGender);
       const matchedIds: CompanionPersonaId[] =
-        session.user?.gender === "female" ? ["marcus", "lukas"] : ["aria", "sanne", "clara"];
+        userGender === "female" ? ["marcus", "lukas"] : ["aria", "sanne", "clara"];
       setMatchedBotIds(matchedIds);
       if (!session.user) {
         setError("Sign in to access your inbox and chat.");
@@ -460,6 +463,26 @@ export default function InboxPage() {
     }
   }
 
+  async function switchChatGender(nextGender: "male" | "female") {
+    setCurrentUserGender(nextGender);
+    const nextBots: CompanionPersonaId[] =
+      nextGender === "female" ? ["marcus", "lukas"] : ["aria", "sanne", "clara"];
+    setMatchedBotIds(nextBots);
+    if (selectedBot && !nextBots.includes(selectedBot)) {
+      setSelectedBot(nextBots[0]);
+      setReplyTarget(null);
+    }
+    try {
+      await fetch("/api/profile/account", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gender: nextGender }),
+      });
+    } catch {
+      // ignore network error; local state updated
+    }
+  }
+
   const person = people.find((item) => item.id === selected);
   const matchedBots = matchedBotIds.map((id) => botById[id]);
   const activeBot = selectedBot ? botById[selectedBot] : null;
@@ -480,7 +503,29 @@ export default function InboxPage() {
         {reportSuccess && <div className="payment-alert">{reportSuccess}</div>}
         <div className="chat-layout">
           <aside className="chat-list">
-            <h2>People</h2>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 16px", borderBottom: "1px solid #eae3d6", background: "#fffdf8", gap: 8 }}>
+              <h2 style={{ margin: 0, padding: 0, border: 0 }}>People</h2>
+              {currentUserId && (
+                <div style={{ display: "inline-flex", gap: 4 }} role="group" aria-label="I am">
+                  <button
+                    type="button"
+                    className={`profile-chip-btn ${currentUserGender === "male" ? "is-active" : ""}`}
+                    style={currentUserGender === "male" ? { background: "#234232", color: "#fff", borderColor: "#234232", padding: "3px 8px", fontSize: 10.5 } : { padding: "3px 8px", fontSize: 10.5 }}
+                    onClick={() => void switchChatGender("male")}
+                  >
+                    Man
+                  </button>
+                  <button
+                    type="button"
+                    className={`profile-chip-btn ${currentUserGender === "female" ? "is-active" : ""}`}
+                    style={currentUserGender === "female" ? { background: "#234232", color: "#fff", borderColor: "#234232", padding: "3px 8px", fontSize: 10.5 } : { padding: "3px 8px", fontSize: 10.5 }}
+                    onClick={() => void switchChatGender("female")}
+                  >
+                    Woman
+                  </button>
+                </div>
+              )}
+            </div>
             {people.map((item) => (
               <button
                 className={`chat-contact ${selectedBot === null && item.id === selected ? "active" : ""}`}
@@ -792,7 +837,7 @@ export default function InboxPage() {
             )}
           </section>
         </div>
-        <p id="community-guidelines" className="chat-warning">Never share passwords or payment details in chat. Creators cannot share phone numbers unless also registered as an escort.</p>
+        <p id="community-guidelines" className="chat-warning">Never share passwords or payment details in chat. Phone numbers, emails, @usernames, and social handles/platforms (Instagram, WhatsApp, Telegram, etc.) cannot be shared unless registered as an escort.</p>
       </section>
 
       {reportOpen && person && (

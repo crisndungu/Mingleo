@@ -5,7 +5,7 @@ import { getConversationForPeer } from "@/lib/conversations";
 import { openCountries } from "@/lib/data";
 import { encryptPrivateMedia } from "@/lib/intasend";
 import { savePrivateMedia } from "@/lib/private-media";
-import { containsPhoneNumber, detectImageExtension, scanImageForContactDetails } from "@/lib/safety";
+import { containsContactDetails, detectImageExtension, scanImageForContactDetails } from "@/lib/safety";
 import db from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -103,14 +103,16 @@ export async function POST(request: Request) {
     await db.queryOne("SELECT 1 FROM creator_profiles WHERE user_id = ? AND escort_enabled = 1", [user.id]),
   );
 
-  if (conversation.kind !== "escort" && message && containsPhoneNumber(message) && !isRegisteredEscort) {
-    return NextResponse.json(
-      {
-        error:
-          "Phone numbers cannot be shared here. Creators can only share numbers if also registered as an escort.",
-      },
-      { status: 400 },
-    );
+  if (conversation.kind !== "escort" && message && !isRegisteredEscort) {
+    const blockedKind = containsContactDetails(message);
+    if (blockedKind) {
+      return NextResponse.json(
+        {
+          error: `${blockedKind} cannot be shared here. Only registered escorts can share contact details.`,
+        },
+        { status: 400 },
+      );
+    }
   }
 
   let imageKey: string | null = null;
