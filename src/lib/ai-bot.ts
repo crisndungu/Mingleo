@@ -440,17 +440,75 @@ export async function diagnoseBotProvider(): Promise<{
 export type BotUserContext = {
   userGender?: string | null;
   userName?: string | null;
+  userCity?: string | null;
+  userCountry?: string | null;
+  userTimeZone?: string | null;
+  replyToSnippet?: string | null;
 };
+
+const countryDefaultTimeZone: Record<string, string> = {
+  KE: "Africa/Nairobi",
+  GB: "Europe/London",
+  NL: "Europe/Amsterdam",
+  DE: "Europe/Berlin",
+  PT: "Europe/Lisbon",
+  FR: "Europe/Paris",
+  ES: "Europe/Madrid",
+  IT: "Europe/Rome",
+  US: "America/New_York",
+  CA: "America/Toronto",
+};
+
+function getLocalTimeSummary(timeZone?: string | null, country?: string | null): string {
+  const tz =
+    (timeZone && timeZone.trim()) ||
+    (country ? countryDefaultTimeZone[country.toUpperCase()] : undefined) ||
+    "UTC";
+  try {
+    const now = new Date();
+    const formatted = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(now);
+    const hour24 = Number(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: tz,
+        hour: "numeric",
+        hour12: false,
+      }).format(now),
+    );
+    const period =
+      hour24 >= 5 && hour24 < 12
+        ? "morning"
+        : hour24 >= 12 && hour24 < 17
+          ? "afternoon"
+          : hour24 >= 17 && hour24 < 22
+            ? "evening"
+            : "late night";
+    return `${formatted} (${period}, ${tz})`;
+  } catch {
+    return "unknown local time";
+  }
+}
 
 function buildSystemPrompt(persona: BotPersona, context?: BotUserContext): string {
   const nameHint = context?.userName ? ` Their name is ${context.userName}.` : "";
+  const locationParts = [context?.userCity, context?.userCountry].filter(Boolean);
+  const locationText = locationParts.length > 0 ? locationParts.join(", ") : "their area";
+  const localTime = getLocalTimeSummary(context?.userTimeZone, context?.userCountry);
+
+  let genderRule = "";
   if (context?.userGender === "male") {
-    return `${persona.systemPrompt} IMPORTANT: The user you are chatting with is a MAN (male).${nameHint} Flirt with and address him as a man (he/him, male anatomy/perspective) — NEVER refer to him as female or assume female anatomy.`;
+    genderRule = ` IMPORTANT: The user you are chatting with is a MAN (male).${nameHint} Flirt with and address him as a man (he/him, male anatomy/perspective) — NEVER refer to him as female or assume female anatomy.`;
+  } else if (context?.userGender === "female") {
+    genderRule = ` IMPORTANT: The user you are chatting with is a WOMAN (female).${nameHint} Flirt with and address her as a woman (she/her, female anatomy/perspective) — NEVER refer to her as male or assume male anatomy.`;
+  } else if (nameHint) {
+    genderRule = nameHint;
   }
-  if (context?.userGender === "female") {
-    return `${persona.systemPrompt} IMPORTANT: The user you are chatting with is a WOMAN (female).${nameHint} Flirt with and address her as a woman (she/her, female anatomy/perspective) — NEVER refer to her as male or assume male anatomy.`;
-  }
-  return `${persona.systemPrompt}${nameHint}`;
+
+  return `${persona.systemPrompt}${genderRule} CONTEXT: The user is in ${locationText} and their current local time is ${localTime}. Use their time of day naturally when greeting or flirting (for example, don't say 'good night' if it is morning for them — match morning, afternoon, evening, or late-night energy). Pay close attention to the conversation history so you remember what you already discussed, pick up right where you left off, and respond directly when they reply to or reference an earlier message.`;
 }
 
 async function tryGeminiReply(
@@ -469,7 +527,7 @@ async function tryGeminiReply(
   ].filter((m): m is string => Boolean(m));
 
   const contents = [
-    ...history.slice(-12).map((msg) => ({
+    ...history.slice(-24).map((msg) => ({
       role: msg.sender_role === "user" ? "user" : "model",
       parts: [{ text: msg.body }],
     })),
@@ -525,7 +583,7 @@ async function tryOpenAiCompatibleReply(
 ): Promise<string | null> {
   const messages = [
     { role: "system", content: systemPrompt },
-    ...history.slice(-12).map((msg) => ({
+    ...history.slice(-24).map((msg) => ({
       role: msg.sender_role === "user" ? "user" : "assistant",
       content: msg.body,
     })),
@@ -574,6 +632,9 @@ export async function generateBotReply(
 ): Promise<string> {
   const persona = botPersonas[personaId] ?? botPersonas.aria;
   const systemPrompt = buildSystemPrompt(persona, context);
+  const promptMessage = context?.replyToSnippet
+    ? `[Replying to earlier message: "${context.replyToSnippet}"]\n${latestUserMessage}`
+    : latestUserMessage;
 
   if (blockedPattern.test(latestUserMessage)) {
     return "I can't engage with that topic. I'm here for safe, consensual 18+ conversation only.";
@@ -590,7 +651,7 @@ export async function generateBotReply(
   if (customKey) {
     const baseUrl = cleanEnv(process.env.AI_BOT_BASE_URL) ?? "https://api.openai.com/v1";
     const models = [cleanEnv(process.env.AI_BOT_MODEL) ?? "gpt-4o-mini"];
-    const reply = await tryOpenAiCompatibleReply(baseUrl, customKey, models, systemPrompt, history, latestUserMessage);
+    const reply = await tryOpenAiCompatibleReply(baseUrl, customKey, models, systemPrompt, history, promptMessage);
     if (reply) return reply;
   }
 
@@ -608,7 +669,7 @@ export async function generateBotReply(
       nvidiaModels,
       systemPrompt,
       history,
-      latestUserMessage,
+      promptMessage,
     );
     if (reply) return reply;
   }
@@ -622,7 +683,7 @@ export async function generateBotReply(
       groqModels.slice(0, 5),
       systemPrompt,
       history,
-      latestUserMessage,
+      promptMessage,
     );
     if (reply) return reply;
   }
@@ -639,7 +700,7 @@ export async function generateBotReply(
       orModels,
       systemPrompt,
       history,
-      latestUserMessage,
+      promptMessage,
     );
     if (reply) return reply;
   }
@@ -652,7 +713,7 @@ export async function generateBotReply(
       [cleanEnv(process.env.AI_BOT_MODEL) ?? "gpt-4o-mini"],
       systemPrompt,
       history,
-      latestUserMessage,
+      promptMessage,
     );
     if (reply) return reply;
   }
@@ -663,13 +724,13 @@ export async function generateBotReply(
       [cleanEnv(process.env.AI_BOT_MODEL) ?? "grok-3-mini"],
       systemPrompt,
       history,
-      latestUserMessage,
+      promptMessage,
     );
     if (reply) return reply;
   }
 
   // 6. Google Gemini
-  const geminiReply = await tryGeminiReply(persona, systemPrompt, history, latestUserMessage);
+  const geminiReply = await tryGeminiReply(persona, systemPrompt, history, promptMessage);
   if (geminiReply) return geminiReply;
 
   // 7. Built-in fallback

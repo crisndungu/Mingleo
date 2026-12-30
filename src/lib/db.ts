@@ -337,6 +337,10 @@ async function ensurePgSchema(): Promise<void> {
       `);
       await pool.query(`
         ALTER TABLE users ADD COLUMN IF NOT EXISTS gender TEXT NOT NULL DEFAULT 'unspecified';
+        ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id INTEGER;
+        ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_snippet TEXT;
+        ALTER TABLE bot_messages ADD COLUMN IF NOT EXISTS reply_to_id INTEGER;
+        ALTER TABLE bot_messages ADD COLUMN IF NOT EXISTS reply_to_snippet TEXT;
       `);
     })().catch((err) => {
       pgInitPromise = null;
@@ -622,6 +626,15 @@ function getSqlite(): Database.Database {
   const convColumns = sqlite.prepare("PRAGMA table_info(conversations)").all() as { name: string }[];
   if (!convColumns.some((column) => column.name === "kind")) {
     sqlite.exec("ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'companion'");
+  }
+  for (const table of ["messages", "bot_messages"] as const) {
+    const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((column) => column.name === "reply_to_id")) {
+      sqlite.exec(`ALTER TABLE ${table} ADD COLUMN reply_to_id INTEGER`);
+    }
+    if (!cols.some((column) => column.name === "reply_to_snippet")) {
+      sqlite.exec(`ALTER TABLE ${table} ADD COLUMN reply_to_snippet TEXT`);
+    }
   }
 
   sqliteInstance = sqlite;

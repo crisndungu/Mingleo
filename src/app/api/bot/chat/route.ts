@@ -27,9 +27,11 @@ export async function GET(request: Request) {
     id: number;
     senderRole: "user" | "bot";
     body: string;
+    replyToId: number | null;
+    replyToSnippet: string | null;
     createdAt: string;
   }>(
-    `SELECT id, sender_role AS "senderRole", body, created_at AS "createdAt"
+    `SELECT id, sender_role AS "senderRole", body, reply_to_id AS "replyToId", reply_to_snippet AS "replyToSnippet", created_at AS "createdAt"
      FROM bot_messages
      WHERE user_id = ? AND persona = ?
      ORDER BY id ASC`,
@@ -45,9 +47,11 @@ export async function GET(request: Request) {
       id: number;
       senderRole: "user" | "bot";
       body: string;
+      replyToId: number | null;
+      replyToSnippet: string | null;
       createdAt: string;
     }>(
-      `SELECT id, sender_role AS "senderRole", body, created_at AS "createdAt"
+      `SELECT id, sender_role AS "senderRole", body, reply_to_id AS "replyToId", reply_to_snippet AS "replyToSnippet", created_at AS "createdAt"
        FROM bot_messages
        WHERE user_id = ? AND persona = ?
        ORDER BY id ASC`,
@@ -89,22 +93,48 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Messages must be between 1 and 1,000 characters." }, { status: 400 });
   }
 
+  const rawReplyToId = Number(body.replyToId);
+  let replyToId: number | null = null;
+  let replyToSnippet: string | null = null;
+  if (Number.isSafeInteger(rawReplyToId) && rawReplyToId > 0) {
+    const targetMsg = await db.queryOne<{ id: number; body: string }>(
+      "SELECT id, body FROM bot_messages WHERE id = ? AND user_id = ? AND persona = ?",
+      [rawReplyToId, user.id, personaId],
+    );
+    if (targetMsg) {
+      replyToId = targetMsg.id;
+      replyToSnippet = targetMsg.body.slice(0, 140);
+    }
+  }
+
   const history = await db.queryAll<{ sender_role: "user" | "bot"; body: string }>(
     `SELECT sender_role, body FROM bot_messages
      WHERE user_id = ? AND persona = ?
-     ORDER BY id DESC LIMIT 12`,
+     ORDER BY id DESC LIMIT 24`,
     [user.id, personaId],
   );
   history.reverse();
 
   await db.execute(
-    "INSERT INTO bot_messages (user_id, persona, sender_role, body) VALUES (?, ?, 'user', ?)",
-    [user.id, personaId, message],
+    "INSERT INTO bot_messages (user_id, persona, sender_role, body, reply_to_id, reply_to_snippet) VALUES (?, ?, 'user', ?, ?, ?)",
+    [user.id, personaId, message, replyToId, replyToSnippet],
   );
+
+  const rawCity = request.headers.get("x-vercel-ip-city");
+  const userCity = rawCity ? decodeURIComponent(rawCity) : null;
+  const userCountry = request.headers.get("x-vercel-ip-country") ?? user.country;
+  const userTimeZone =
+    (typeof body.timeZone === "string" && body.timeZone.trim()) ||
+    request.headers.get("x-vercel-ip-timezone") ||
+    null;
 
   const reply = await generateBotReply(personaId, history, message, {
     userGender: user.gender,
     userName: user.display_name,
+    userCity,
+    userCountry,
+    userTimeZone,
+    replyToSnippet,
   });
 
   await db.execute(
@@ -116,9 +146,11 @@ export async function POST(request: Request) {
     id: number;
     senderRole: "user" | "bot";
     body: string;
+    replyToId: number | null;
+    replyToSnippet: string | null;
     createdAt: string;
   }>(
-    `SELECT id, sender_role AS "senderRole", body, created_at AS "createdAt"
+    `SELECT id, sender_role AS "senderRole", body, reply_to_id AS "replyToId", reply_to_snippet AS "replyToSnippet", created_at AS "createdAt"
      FROM bot_messages
      WHERE user_id = ? AND persona = ?
      ORDER BY id ASC`,

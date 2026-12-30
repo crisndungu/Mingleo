@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Flag, RotateCcw, Send, X } from "lucide-react";
+import { ArrowUpRight, Flag, Reply, RotateCcw, Send, X } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import CheckoutButton from "@/components/CheckoutButton";
 
@@ -15,8 +15,22 @@ type Person = {
   initials: string;
   kind?: "companion" | "escort";
 };
-type Message = { id: number; senderId: number; body: string; createdAt: string };
-type BotMessage = { id: number; senderRole: "user" | "bot"; body: string; createdAt: string };
+type Message = {
+  id: number;
+  senderId: number;
+  body: string;
+  replyToId?: number | null;
+  replyToSnippet?: string | null;
+  createdAt: string;
+};
+type BotMessage = {
+  id: number;
+  senderRole: "user" | "bot";
+  body: string;
+  replyToId?: number | null;
+  replyToSnippet?: string | null;
+  createdAt: string;
+};
 type MessageResponse = {
   messages?: Message[];
   error?: string;
@@ -105,6 +119,8 @@ export default function InboxPage() {
   const [reportSuccess, setReportSuccess] = useState("");
   const [seeding, setSeeding] = useState(false);
   const [botTyping, setBotTyping] = useState(false);
+  const [replyTarget, setReplyTarget] = useState<{ id: number; senderName: string; body: string } | null>(null);
+  const messagesBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const requestedId = Number(new URLSearchParams(window.location.search).get("person"));
@@ -201,27 +217,49 @@ export default function InboxPage() {
     };
   }, [selectedBot, currentUserId]);
 
+  useEffect(() => {
+    const box = messagesBoxRef.current;
+    if (box) {
+      box.scrollTop = box.scrollHeight;
+    }
+  }, [botMessages, messages, botTyping, selected, selectedBot]);
+
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!message.trim()) return;
 
     if (selectedBot) {
       const outgoing = message.trim();
+      const activeReply = replyTarget;
       setMessage("");
+      setReplyTarget(null);
       setBusy(true);
       setBotTyping(true);
       setError("");
-      // Optimistically show the user's message right away while the AI "types"
+      // Optimistically show the user's message right away while the reply is composed
       setBotMessages((prev) => [
         ...prev,
-        { id: -Date.now(), senderRole: "user", body: outgoing, createdAt: new Date().toISOString() },
+        {
+          id: -Date.now(),
+          senderRole: "user",
+          body: outgoing,
+          replyToId: activeReply?.id ?? null,
+          replyToSnippet: activeReply?.body.slice(0, 140) ?? null,
+          createdAt: new Date().toISOString(),
+        },
       ]);
+      const clientTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       try {
         const [response] = await Promise.all([
           fetch("/api/bot/chat", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ persona: selectedBot, message: outgoing }),
+            body: JSON.stringify({
+              persona: selectedBot,
+              message: outgoing,
+              replyToId: activeReply?.id ?? null,
+              timeZone: clientTimeZone,
+            }),
           }),
           new Promise((resolve) =>
             window.setTimeout(resolve, Math.min(2800, Math.max(1200, 900 + outgoing.length * 18))),
@@ -245,11 +283,12 @@ export default function InboxPage() {
     if (selected === null) return;
     setBusy(true);
     setError("");
+    const activeReply = replyTarget;
     try {
       const response = await fetch("/api/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ personId: selected, message }),
+        body: JSON.stringify({ personId: selected, message, replyToId: activeReply?.id ?? null }),
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) {
@@ -257,6 +296,7 @@ export default function InboxPage() {
         return;
       }
       setMessage("");
+      setReplyTarget(null);
       const refreshed = await fetch(`/api/messages?person=${selected}`);
       const latest = (await refreshed.json()) as MessageResponse;
       if (!refreshed.ok) {
@@ -401,7 +441,7 @@ export default function InboxPage() {
               <button
                 className={`chat-contact ${selectedBot === null && item.id === selected ? "active" : ""}`}
                 key={item.id}
-                onClick={() => { setSelectedBot(null); setSelected(item.id); }}
+                onClick={() => { setSelectedBot(null); setSelected(item.id); setReplyTarget(null); }}
               >
                 <span className="chat-contact-avatar portrait-sage">{item.initials}</span>
                 <span>
@@ -416,7 +456,7 @@ export default function InboxPage() {
               <button
                 className={`chat-contact ${selectedBot === bot.id ? "active" : ""}`}
                 key={bot.id}
-                onClick={() => { setSelected(null); setSelectedBot(bot.id); }}
+                onClick={() => { setSelected(null); setSelectedBot(bot.id); setReplyTarget(null); }}
               >
                 <span className="chat-contact-avatar portrait-rose">
                   <img
@@ -460,10 +500,35 @@ export default function InboxPage() {
                     </button>
                   </div>
                 </header>
-                <div className="chat-messages" aria-live="polite">
+                <div className="chat-messages" ref={messagesBoxRef} aria-live="polite">
                   {botMessages.map((item) => (
-                    <div className={`chat-bubble ${item.senderRole === "user" ? "mine" : ""}`} key={item.id}>
-                      {item.body}
+                    <div
+                      className={`chat-bubble-row ${item.senderRole === "user" ? "mine" : ""}`}
+                      key={item.id}
+                    >
+                      <div className={`chat-bubble ${item.senderRole === "user" ? "mine" : ""}`}>
+                        {item.replyToSnippet && (
+                          <div className="chat-reply-quote">{item.replyToSnippet}</div>
+                        )}
+                        <div>{item.body}</div>
+                      </div>
+                      {item.id > 0 && (
+                        <button
+                          type="button"
+                          className="chat-reply-btn"
+                          title="Reply to this message"
+                          aria-label="Reply to this message"
+                          onClick={() =>
+                            setReplyTarget({
+                              id: item.id,
+                              senderName: item.senderRole === "user" ? "You" : activeBot.name,
+                              body: item.body,
+                            })
+                          }
+                        >
+                          <Reply size={13} />
+                        </button>
+                      )}
                     </div>
                   ))}
                   {botTyping && (
@@ -473,6 +538,16 @@ export default function InboxPage() {
                   )}
                 </div>
                 {error && <p className="form-error" style={{ padding: "0 12px" }} role="alert">{error}</p>}
+                {replyTarget && (
+                  <div className="chat-reply-bar">
+                    <span>
+                      Replying to <strong>{replyTarget.senderName}</strong>: {replyTarget.body.slice(0, 90)}
+                    </span>
+                    <button type="button" aria-label="Cancel reply" onClick={() => setReplyTarget(null)}>
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
                 <form className="chat-compose" onSubmit={sendMessage}>
                   <input
                     aria-label="Write a message"
@@ -509,9 +584,34 @@ export default function InboxPage() {
                   <div className="chat-messages"><div className="chat-empty">{error}<br /><CheckoutButton personId={person.id} label="Pay $5 to start conversation" /></div></div>
                 ) : (
                   <>
-                    <div className="chat-messages" aria-live="polite">
+                    <div className="chat-messages" ref={messagesBoxRef} aria-live="polite">
                       {messages.length ? messages.map((item) => (
-                        <div className={`chat-bubble ${item.senderId === currentUserId ? "mine" : ""}`} key={item.id}>{item.body}</div>
+                        <div
+                          className={`chat-bubble-row ${item.senderId === currentUserId ? "mine" : ""}`}
+                          key={item.id}
+                        >
+                          <div className={`chat-bubble ${item.senderId === currentUserId ? "mine" : ""}`}>
+                            {item.replyToSnippet && (
+                              <div className="chat-reply-quote">{item.replyToSnippet}</div>
+                            )}
+                            <div>{item.body}</div>
+                          </div>
+                          <button
+                            type="button"
+                            className="chat-reply-btn"
+                            title="Reply to this message"
+                            aria-label="Reply to this message"
+                            onClick={() =>
+                              setReplyTarget({
+                                id: item.id,
+                                senderName: item.senderId === currentUserId ? "You" : person.name,
+                                body: item.body,
+                              })
+                            }
+                          >
+                            <Reply size={13} />
+                          </button>
+                        </div>
                       )) : <div className="chat-empty">{error || "A good conversation starts with a hello."}</div>}
                     </div>
                     {conversationId !== null && conversationKind !== "escort" && (
@@ -525,6 +625,16 @@ export default function InboxPage() {
                       </div>
                     )}
                     {error && <p className="form-error" style={{ padding: "0 12px" }} role="alert">{error}</p>}
+                    {replyTarget && (
+                      <div className="chat-reply-bar">
+                        <span>
+                          Replying to <strong>{replyTarget.senderName}</strong>: {replyTarget.body.slice(0, 90)}
+                        </span>
+                        <button type="button" aria-label="Cancel reply" onClick={() => setReplyTarget(null)}>
+                          <X size={13} />
+                        </button>
+                      </div>
+                    )}
                     <form className="chat-compose" onSubmit={sendMessage}>
                       <input aria-label="Write a message" maxLength={1000} placeholder={`Say hello to ${person.name}…`} value={message} onChange={(event) => setMessage(event.target.value)} />
                       <button aria-label="Send message" disabled={busy || currentUserCompleted || otherUserCompleted}><Send size={16} /></button>
@@ -534,7 +644,7 @@ export default function InboxPage() {
               </>
             ) : (
               <div className="chat-messages">
-                <div className="chat-empty">{error || "No human conversations yet — pick an AI companion on the left or load sample chats."}<br />
+                <div className="chat-empty">{error || "No conversations yet — pick someone on the left or load sample chats."}<br />
                   {needsMembership && <CheckoutButton />}
                   {!error && (
                     <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10, marginTop: 12 }}>
@@ -554,7 +664,7 @@ export default function InboxPage() {
             )}
           </section>
         </div>
-        <p id="community-guidelines" className="chat-warning">Never share passwords or payment details in chat. Creators cannot share phone numbers unless also registered as an escort. AI companions are clearly labeled automated bots for 18+ adults.</p>
+        <p id="community-guidelines" className="chat-warning">Never share passwords or payment details in chat. Creators cannot share phone numbers unless also registered as an escort.</p>
       </section>
 
       {reportOpen && person && (

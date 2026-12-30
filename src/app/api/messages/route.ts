@@ -35,7 +35,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "This conversation has been completed." }, { status: 410 });
   }
   const messages = await db.queryAll(
-    'SELECT id, sender_id AS "senderId", body, created_at AS "createdAt" FROM messages WHERE conversation_id = ? ORDER BY id ASC',
+    'SELECT id, sender_id AS "senderId", body, reply_to_id AS "replyToId", reply_to_snippet AS "replyToSnippet", created_at AS "createdAt" FROM messages WHERE conversation_id = ? ORDER BY id ASC',
     [conversation.id],
   );
   return NextResponse.json({
@@ -89,10 +89,23 @@ export async function POST(request: Request) {
     }
   }
 
-  await db.execute("INSERT INTO messages (conversation_id, sender_id, body) VALUES (?, ?, ?)", [
-    conversation.id,
-    user.id,
-    message,
-  ]);
+  const rawReplyToId = Number(body.replyToId);
+  let replyToId: number | null = null;
+  let replyToSnippet: string | null = null;
+  if (Number.isSafeInteger(rawReplyToId) && rawReplyToId > 0) {
+    const targetMsg = await db.queryOne<{ id: number; body: string }>(
+      "SELECT id, body FROM messages WHERE id = ? AND conversation_id = ?",
+      [rawReplyToId, conversation.id],
+    );
+    if (targetMsg) {
+      replyToId = targetMsg.id;
+      replyToSnippet = targetMsg.body.slice(0, 140);
+    }
+  }
+
+  await db.execute(
+    "INSERT INTO messages (conversation_id, sender_id, body, reply_to_id, reply_to_snippet) VALUES (?, ?, ?, ?, ?)",
+    [conversation.id, user.id, message, replyToId, replyToSnippet],
+  );
   return NextResponse.json({ ok: true }, { status: 201 });
 }
