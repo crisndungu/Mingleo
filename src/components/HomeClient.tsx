@@ -8,7 +8,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
-  ChevronDown,
   Heart,
   LockKeyhole,
   Menu,
@@ -17,7 +16,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { companions, countries, openCountries, type CountryCode, type MemberRole } from "@/lib/data";
+import { companions, countries, type CountryCode, type MemberRole } from "@/lib/data";
 import MingleoLogo from "@/components/MingleoLogo";
 import VerifiedBadge from "@/components/VerifiedBadge";
 
@@ -58,8 +57,6 @@ type Account = {
 
 type AuthMode = "join" | "signin";
 
-const countryNames = Object.fromEntries(countries.map((country) => [country.code, country.name]));
-
 function getInitials(name: string) {
   return name
     .split(/\s+/)
@@ -84,7 +81,6 @@ export default function HomeClient({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [waitlistSent, setWaitlistSent] = useState(false);
   const [selectedRole, setSelectedRole] = useState<MemberRole>("member");
 
   useEffect(() => {
@@ -193,33 +189,6 @@ export default function HomeClient({
     }
   }
 
-  async function joinWaitlist(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setNotice("");
-    const formData = new FormData(event.currentTarget);
-    try {
-      const response = await fetch("/api/waitlist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: formData.get("waitlistEmail"),
-          country: selectedCountry,
-        }),
-      });
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        setNotice(data.error ?? "We couldn’t add you to the list. Please try again.");
-        return;
-      }
-      setWaitlistSent(true);
-    } catch {
-      setNotice("We couldn’t reach Mingleo. Check your connection and try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function openJoin(role: MemberRole = "member") {
     setAuthError("");
     setMenuOpen(false);
@@ -283,19 +252,6 @@ export default function HomeClient({
           )}
         </nav>
         <div className="header-actions">
-          <label className="country-select">
-            <span className="sr-only">Choose your country</span>
-            <select
-              value={selectedCountry}
-              onChange={(event) => setSelectedCountry(event.target.value as CountryCode)}
-              aria-label="Choose your country"
-            >
-              {countries.map((country) => (
-                <option value={country.code} key={country.code}>{country.mark} {country.code}</option>
-              ))}
-            </select>
-            <ChevronDown size={13} aria-hidden="true" />
-          </label>
           {account ? (
             <>
               <Link className="button button-small button-dark header-cta" href="/dashboard">My space <ArrowRight size={15} /></Link>
@@ -365,24 +321,6 @@ export default function HomeClient({
           <span className="hero-spark hero-spark-two" aria-hidden="true">✳</span>
         </div>
       </section>
-
-      <div className="country-ribbon">
-        <span className="ribbon-label">A warmer hello, across</span>
-        <div className="ribbon-countries">
-          {countries.map((country) => (
-            <button
-              key={country.code}
-              className={`ribbon-country ${selectedCountry === country.code ? "ribbon-active" : ""}`}
-              onClick={() => setSelectedCountry(country.code)}
-              title={country.name}
-            >
-              <span>{country.mark}</span> {country.code === "US" ? "USA" : country.name}
-            </button>
-          ))}
-        </div>
-        <span className="ribbon-spacer" />
-        <span className="ribbon-note"><ShieldCheck size={15} /> Adults only · 18+</span>
-      </div>
 
       <section className="people-section section-wrap" id="people">
         <div className="section-heading">
@@ -646,15 +584,10 @@ export default function HomeClient({
 
       <section className="waitlist-section section-wrap">
         <div className="waitlist-sun" aria-hidden="true">✳</div>
-        <div className="waitlist-copy"><div className="eyebrow"><span className="eyebrow-line" /> {(openCountries as readonly string[]).includes(selectedCountry) ? "COME ON IN" : "COMING TO MORE PLACES"}</div><h2>{(openCountries as readonly string[]).includes(selectedCountry) ? <>A good hello<br /><em>is closer.</em></> : <>Not open where<br /><em>you are just yet?</em></>}</h2><p>{(openCountries as readonly string[]).includes(selectedCountry) ? `Mingleo is open in ${countryNames[selectedCountry]}. Create your account and meet the community.` : `We’re growing carefully. Leave your email and we’ll let you know when membership opens in ${countryNames[selectedCountry]}.`}</p></div>
-        <form className="waitlist-form" onSubmit={joinWaitlist}>
-          {(openCountries as readonly string[]).includes(selectedCountry) ? <button type="button" className="button button-dark" onClick={goToCommunity}>Join Mingleo <ArrowRight size={15} /></button> : waitlistSent ? <div className="waitlist-success"><Check size={19} /> You’re on the list. We’ll be in touch.</div> : <>
-            <label htmlFor="waitlist-email">Your email address</label>
-            <div className="waitlist-input-row"><input id="waitlist-email" name="waitlistEmail" type="email" placeholder="you@example.com" required /><button className="button button-dark" disabled={busy}>Keep me posted <ArrowRight size={15} /></button></div>
-            <span className="waitlist-small">No spam, just a note when we’re ready.</span>
-            {notice && <span className="form-error" role="alert">{notice}</span>}
-          </>}
-        </form>
+        <div className="waitlist-copy"><div className="eyebrow"><span className="eyebrow-line" /> COME ON IN</div><h2>A good hello<br /><em>is closer.</em></h2><p>Create your account to meet companions, explore creator sets, and chat in real time.</p></div>
+        <div className="waitlist-form">
+          <button type="button" className="button button-dark" onClick={goToCommunity}>Join Mingleo <ArrowRight size={15} /></button>
+        </div>
       </section>
 
       <footer className="site-footer">
@@ -691,7 +624,7 @@ export default function HomeClient({
               <label>Email address<input name="email" type="email" placeholder="you@example.com" autoComplete="email" required /></label>
               <label>Password<input name="password" type="password" placeholder={authMode === "join" ? "At least 10 characters" : "Your password"} autoComplete={authMode === "join" ? "new-password" : "current-password"} required minLength={authMode === "join" ? 10 : undefined} /></label>
               {authMode === "join" && <>
-                <label>Your country<select name="country" value={selectedCountry} onChange={(event) => setSelectedCountry(event.target.value as CountryCode)}>{countries.filter((country) => selectedRole !== "companion" || country.code === "KE").map((country) => <option key={country.code} value={country.code}>{country.mark} {country.name}</option>)}</select></label>
+                <label>Where are you from?<select name="country" value={selectedCountry} onChange={(event) => setSelectedCountry(event.target.value as CountryCode)}>{countries.filter((country) => selectedRole !== "companion" || country.code === "KE").map((country) => <option key={country.code} value={country.code}>{country.mark} {country.name}</option>)}</select></label>
                 <label>I am<select name="gender" defaultValue="" required><option value="" disabled>Select</option><option value="male">Man</option><option value="female">Woman</option></select></label>
                 <fieldset className="role-choices"><legend>I’d like to…</legend><label><input type="radio" name="role" value="member" checked={selectedRole === "member"} onChange={() => setSelectedRole("member")} /> Find good company</label><label><input type="radio" name="role" value="companion" checked={selectedRole === "companion"} onChange={() => { setSelectedRole("companion"); if (selectedCountry !== "KE") setSelectedCountry("KE"); }} /> Be a companion</label></fieldset>
                 {selectedRole === "companion" && <>
