@@ -80,6 +80,7 @@ export default async function ProfileSettingsPage() {
                   email: user.email,
                   country: user.country,
                   role: user.role,
+                  gender: user.gender ?? "unspecified",
                   bio: user.bio,
                   interests: user.interests,
                   ageConfirmed: Boolean(user.age_confirmed),

@@ -11,6 +11,7 @@ type InitialAccount = {
   email: string;
   country: string;
   role: "member" | "companion";
+  gender: string;
   bio: string;
   interests: string;
   ageConfirmed: boolean;
@@ -99,12 +100,13 @@ export default function ProfileHeaderEditor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           displayName: form.get("displayName"),
+          gender: form.get("gender"),
           bio: form.get("bio"),
           interests: form.get("interests"),
         }),
       });
       const result = (await response.json()) as {
-        account?: { displayName: string; bio: string; interests: string };
+        account?: { displayName: string; gender: string; bio: string; interests: string };
         error?: string;
       };
       if (!response.ok || !result.account) {
@@ -113,6 +115,7 @@ export default function ProfileHeaderEditor({
       setAccount((prev) => ({
         ...prev,
         displayName: result.account!.displayName,
+        gender: result.account!.gender,
         bio: result.account!.bio,
         interests: result.account!.interests,
       }));
@@ -251,6 +254,14 @@ export default function ProfileHeaderEditor({
                 maxLength={50}
                 required
               />
+            </label>
+            <label className="profile-field">
+              I am
+              <select name="gender" defaultValue={account.gender || "unspecified"}>
+                <option value="male">Man</option>
+                <option value="female">Woman</option>
+                <option value="unspecified">Prefer not to say</option>
+              </select>
             </label>
             <label className="profile-field">
               Interests (comma-separated)

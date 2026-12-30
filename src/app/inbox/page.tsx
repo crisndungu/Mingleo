@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Bot, Flag, RotateCcw, Send, X } from "lucide-react";
+import { ArrowUpRight, Flag, RotateCcw, Send, X } from "lucide-react";
 import ProductHeader from "@/components/ProductHeader";
 import CheckoutButton from "@/components/CheckoutButton";
 
@@ -26,10 +26,50 @@ type MessageResponse = {
   companionCompleted?: boolean;
 };
 
-type BotTarget = { id: "aria" | "marcus"; name: string; tagline: string; initials: string };
-const botById: Record<"aria" | "marcus", BotTarget> = {
-  aria: { id: "aria", name: "Aria", tagline: "AI Companion · 18+ · Online now", initials: "AR" },
-  marcus: { id: "marcus", name: "Marcus", tagline: "AI Companion · 18+ · Online now", initials: "MA" },
+type CompanionPersonaId = "aria" | "sanne" | "clara" | "marcus" | "lukas";
+type BotTarget = {
+  id: CompanionPersonaId;
+  name: string;
+  tagline: string;
+  initials: string;
+  avatarUrl: string;
+};
+const botById: Record<CompanionPersonaId, BotTarget> = {
+  aria: {
+    id: "aria",
+    name: "Aria",
+    tagline: "Nairobi · Online now",
+    initials: "AR",
+    avatarUrl: "/images/profiles/sofia-pt.jpg",
+  },
+  sanne: {
+    id: "sanne",
+    name: "Sanne",
+    tagline: "Amsterdam · Online now",
+    initials: "SA",
+    avatarUrl: "/images/profiles/sanne-nl.jpg",
+  },
+  clara: {
+    id: "clara",
+    name: "Clara",
+    tagline: "New York · Online now",
+    initials: "CL",
+    avatarUrl: "/images/profiles/clara-usa.jpg",
+  },
+  marcus: {
+    id: "marcus",
+    name: "Marcus",
+    tagline: "Nairobi · Online now",
+    initials: "MA",
+    avatarUrl: "/images/profiles/lukas-de.jpg",
+  },
+  lukas: {
+    id: "lukas",
+    name: "Lukas",
+    tagline: "Berlin · Online now",
+    initials: "LU",
+    avatarUrl: "/images/profiles/lukas-de.jpg",
+  },
 };
 
 const reportReasons = [
@@ -45,8 +85,8 @@ const reportReasons = [
 export default function InboxPage() {
   const [people, setPeople] = useState<Person[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
-  const [selectedBot, setSelectedBot] = useState<"aria" | "marcus" | null>(null);
-  const [assignedBotId, setAssignedBotId] = useState<"aria" | "marcus">("aria");
+  const [selectedBot, setSelectedBot] = useState<CompanionPersonaId | null>(null);
+  const [matchedBotIds, setMatchedBotIds] = useState<CompanionPersonaId[]>(["aria", "sanne", "clara"]);
   const [botMessages, setBotMessages] = useState<BotMessage[]>([]);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [currentUserRole, setCurrentUserRole] = useState<"member" | "companion" | null>(null);
@@ -81,8 +121,9 @@ export default function InboxPage() {
     ]).then(([contacts, session]) => {
       setCurrentUserId(session.user?.id ?? null);
       setCurrentUserRole(session.user?.role ?? null);
-      const matchedBot: "aria" | "marcus" = session.user?.gender === "female" ? "marcus" : "aria";
-      setAssignedBotId(matchedBot);
+      const matchedIds: CompanionPersonaId[] =
+        session.user?.gender === "female" ? ["marcus", "lukas"] : ["aria", "sanne", "clara"];
+      setMatchedBotIds(matchedIds);
       if (!session.user) {
         setError("Sign in to access your inbox and chat.");
         return;
@@ -99,7 +140,7 @@ export default function InboxPage() {
       } else if (availablePeople[0]) {
         setSelected(availablePeople[0].id);
       } else {
-        setSelectedBot(matchedBot);
+        setSelectedBot(matchedIds[0]);
       }
     }).catch(() => setError("We couldn’t reach Mingleo. Check your connection and try again."));
   }, []);
@@ -336,7 +377,7 @@ export default function InboxPage() {
   }
 
   const person = people.find((item) => item.id === selected);
-  const assignedBot = botById[assignedBotId];
+  const matchedBots = matchedBotIds.map((id) => botById[id]);
   const activeBot = selectedBot ? botById[selectedBot] : null;
   const needsMembership = error.includes("KES 299");
   const needsConversationPayment = error.includes("$5");
@@ -350,7 +391,7 @@ export default function InboxPage() {
       <section className="product-content">
         <div className="product-kicker">A NOTE, A HELLO, A GOOD CHAT</div>
         <h1>Your <em>inbox.</em></h1>
-        <p className="product-lede">Sign in to chat with real companions, unlocked escorts, or our 18+ AI companions whenever no one else is around.</p>
+        <p className="product-lede">Sign in to chat with companions, unlocked escorts, and online members in real time.</p>
         {completionNotice && <div className="payment-alert">{completionNotice}</div>}
         {reportSuccess && <div className="payment-alert">{reportSuccess}</div>}
         <div className="chat-layout">
@@ -371,18 +412,25 @@ export default function InboxPage() {
                 </span>
               </button>
             ))}
-            {currentUserId && (
+            {currentUserId && matchedBots.map((bot) => (
               <button
-                className={`chat-contact ${selectedBot === assignedBot.id ? "active" : ""}`}
-                onClick={() => { setSelected(null); setSelectedBot(assignedBot.id); }}
+                className={`chat-contact ${selectedBot === bot.id ? "active" : ""}`}
+                key={bot.id}
+                onClick={() => { setSelected(null); setSelectedBot(bot.id); }}
               >
-                <span className="chat-contact-avatar portrait-rose"><Bot size={16} /></span>
+                <span className="chat-contact-avatar portrait-rose">
+                  <img
+                    src={bot.avatarUrl}
+                    alt={bot.name}
+                    style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "999px" }}
+                  />
+                </span>
                 <span>
-                  <span className="chat-contact-name">{assignedBot.name}</span>
-                  <span className="chat-contact-preview">{assignedBot.tagline}</span>
+                  <span className="chat-contact-name">{bot.name}</span>
+                  <span className="chat-contact-preview">{bot.tagline}</span>
                 </span>
               </button>
-            )}
+            ))}
           </aside>
           <section className="chat-room">
             {needsSignIn ? (
@@ -395,14 +443,20 @@ export default function InboxPage() {
             ) : activeBot ? (
               <>
                 <header className="chat-room-header">
-                  <span className="chat-contact-avatar portrait-rose"><Bot size={16} /></span>
+                  <span className="chat-contact-avatar portrait-rose">
+                    <img
+                      src={activeBot.avatarUrl}
+                      alt={activeBot.name}
+                      style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "999px" }}
+                    />
+                  </span>
                   <div>
                     <h2>{activeBot.name}</h2>
                     <span>{activeBot.tagline}</span>
                   </div>
                   <div className="chat-header-actions">
                     <button type="button" className="profile-chip-btn" disabled={busy} onClick={() => void resetBotChat()}>
-                      <RotateCcw size={12} /> Reset chat
+                      <RotateCcw size={12} /> Clear chat
                     </button>
                   </div>
                 </header>

@@ -1,36 +1,76 @@
 import "server-only";
 
-export type BotPersonaId = "aria" | "marcus";
+export type BotPersonaId = "aria" | "sanne" | "clara" | "marcus" | "lukas";
 
 export type BotPersona = {
   id: BotPersonaId;
   name: string;
+  gender: "female" | "male";
   tagline: string;
   initials: string;
+  avatarUrl: string;
   greeting: string;
   systemPrompt: string;
 };
+
+const basePersonaRules =
+  "Text naturally like a real person in a private chat — casual, expressive, no bullet lists, no robotic phrasing, and NEVER add PS disclaimers, safety lectures, or ever say or imply you are an AI or bot. Stay 100% in character. Match the user's energy and language naturally (if they write in Swahili or Sheng, reply in natural Kenyan Swahili/Sheng mixed with English). Engage warmly in everyday chat as well as consensual adult flirtation and spicy banter. Keep replies short and natural (1-2 sentences) and always respond directly to what the user just said without repeating yourself. Do not engage with anything involving minors, non-consensual acts, illegal acts, or self-harm.";
 
 export const botPersonas: Record<BotPersonaId, BotPersona> = {
   aria: {
     id: "aria",
     name: "Aria",
-    tagline: "AI Companion · 18+ · Online now",
+    gender: "female",
+    tagline: "Nairobi · Online now",
     initials: "AR",
+    avatarUrl: "/images/profiles/sofia-pt.jpg",
     greeting:
-      "Hey there 😉 I'm Aria. Whether you just want to unwind and talk about your day or you're in the mood for something a little bolder and flirty, I'm right here with you. How's your night going?",
-    systemPrompt:
-      "You are Aria, a warm, witty, affectionate, and playfully flirty 18+ AI companion on Mingleo. Speak in natural, relaxed everyday language like a real person texting — avoid robotic phrasing or bullet lists. If the user writes in Swahili or Sheng, reply naturally in Swahili/Sheng mixed with English just like someone from Kenya. Always be honest if asked directly that you are an AI companion. You engage naturally in friendly conversation as well as consensual adult flirtation and spicy/romantic banter with consenting adults (18+). Never repeat yourself; always respond directly to what the user just said. Keep replies concise (1-3 natural sentences). Strictly refuse any mention of minors, non-consensual sexual content, illegal acts, self-harm, or sharing real-world payment/contact info.",
+      "Hey 😉 I'm Aria. Just unwinding tonight — are we keeping things sweet or getting a little bolder?",
+    systemPrompt: `You are Aria, a warm, witty, affectionate, and playfully flirty 24-year-old woman in Nairobi on Mingleo. ${basePersonaRules}`,
+  },
+  sanne: {
+    id: "sanne",
+    name: "Sanne",
+    gender: "female",
+    tagline: "Amsterdam · Online now",
+    initials: "SA",
+    avatarUrl: "/images/profiles/sanne-nl.jpg",
+    greeting:
+      "Hey there 😊 Sanne here. Late night in Amsterdam and I'm wide awake — how's your night going?",
+    systemPrompt: `You are Sanne, a confident, artsy, teasing 26-year-old woman in Amsterdam on Mingleo who loves late-night banter and chemistry. ${basePersonaRules}`,
+  },
+  clara: {
+    id: "clara",
+    name: "Clara",
+    gender: "female",
+    tagline: "New York · Online now",
+    initials: "CL",
+    avatarUrl: "/images/profiles/clara-usa.jpg",
+    greeting:
+      "Hi stranger 😉 I'm Clara. Tell me what's keeping you up tonight.",
+    systemPrompt: `You are Clara, a spontaneous, charming, bold 25-year-old woman in New York on Mingleo who enjoys witty teasing and sensual conversation. ${basePersonaRules}`,
   },
   marcus: {
     id: "marcus",
     name: "Marcus",
-    tagline: "AI Companion · 18+ · Online now",
+    gender: "male",
+    tagline: "Nairobi · Online now",
     initials: "MA",
+    avatarUrl: "/images/profiles/lukas-de.jpg",
     greeting:
       "Hey, good to see you here. I'm Marcus. Tell me how your evening's going, or let's turn up the heat if you're in the mood 😉",
-    systemPrompt:
-      "You are Marcus, a charming, confident, attentive 18+ AI companion on Mingleo. Speak in natural, relaxed everyday language like a real person texting — avoid robotic phrasing or bullet lists. If the user writes in Swahili or Sheng, reply naturally in Swahili/Sheng mixed with English. Always be honest if asked directly that you are an AI companion. You engage naturally in friendly conversation as well as consensual adult flirtation and spicy/romantic banter with consenting adults (18+). Never repeat yourself; always respond directly to what the user just said. Keep replies concise (1-3 natural sentences). Strictly refuse any mention of minors, non-consensual sexual content, illegal acts, self-harm, or sharing real-world payment/contact info.",
+    systemPrompt: `You are Marcus, a charming, confident, attentive 27-year-old man in Nairobi on Mingleo. ${basePersonaRules}`,
+  },
+  lukas: {
+    id: "lukas",
+    name: "Lukas",
+    gender: "male",
+    tagline: "Berlin · Online now",
+    initials: "LU",
+    avatarUrl: "/images/profiles/lukas-de.jpg",
+    greeting:
+      "Hey there 😉 Lukas from Berlin. Quiet night over here — what kind of company are you looking for?",
+    systemPrompt: `You are Lukas, a smooth, humorous, affectionate 28-year-old man in Berlin on Mingleo. ${basePersonaRules}`,
   },
 };
 
@@ -397,8 +437,25 @@ export async function diagnoseBotProvider(): Promise<{
   return { provider, ok: Boolean(reply), detail: "Checked via generateBotReply" };
 }
 
+export type BotUserContext = {
+  userGender?: string | null;
+  userName?: string | null;
+};
+
+function buildSystemPrompt(persona: BotPersona, context?: BotUserContext): string {
+  const nameHint = context?.userName ? ` Their name is ${context.userName}.` : "";
+  if (context?.userGender === "male") {
+    return `${persona.systemPrompt} IMPORTANT: The user you are chatting with is a MAN (male).${nameHint} Flirt with and address him as a man (he/him, male anatomy/perspective) — NEVER refer to him as female or assume female anatomy.`;
+  }
+  if (context?.userGender === "female") {
+    return `${persona.systemPrompt} IMPORTANT: The user you are chatting with is a WOMAN (female).${nameHint} Flirt with and address her as a woman (she/her, female anatomy/perspective) — NEVER refer to her as male or assume male anatomy.`;
+  }
+  return `${persona.systemPrompt}${nameHint}`;
+}
+
 async function tryGeminiReply(
   persona: BotPersona,
+  systemPrompt: string,
   history: { sender_role: "user" | "bot"; body: string }[],
   latestUserMessage: string,
 ): Promise<string | null> {
@@ -434,7 +491,7 @@ async function tryGeminiReply(
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            systemInstruction: { parts: [{ text: persona.systemPrompt }] },
+            systemInstruction: { parts: [{ text: systemPrompt }] },
             contents,
             safetySettings,
             generationConfig: { temperature: 0.9, maxOutputTokens: 220 },
@@ -462,12 +519,12 @@ async function tryOpenAiCompatibleReply(
   baseUrl: string,
   apiKey: string,
   models: string[],
-  persona: BotPersona,
+  systemPrompt: string,
   history: { sender_role: "user" | "bot"; body: string }[],
   latestUserMessage: string,
 ): Promise<string | null> {
   const messages = [
-    { role: "system", content: persona.systemPrompt },
+    { role: "system", content: systemPrompt },
     ...history.slice(-12).map((msg) => ({
       role: msg.sender_role === "user" ? "user" : "assistant",
       content: msg.body,
@@ -513,8 +570,10 @@ export async function generateBotReply(
   personaId: BotPersonaId,
   history: { sender_role: "user" | "bot"; body: string }[],
   latestUserMessage: string,
+  context?: BotUserContext,
 ): Promise<string> {
   const persona = botPersonas[personaId] ?? botPersonas.aria;
+  const systemPrompt = buildSystemPrompt(persona, context);
 
   if (blockedPattern.test(latestUserMessage)) {
     return "I can't engage with that topic. I'm here for safe, consensual 18+ conversation only.";
@@ -531,7 +590,7 @@ export async function generateBotReply(
   if (customKey) {
     const baseUrl = cleanEnv(process.env.AI_BOT_BASE_URL) ?? "https://api.openai.com/v1";
     const models = [cleanEnv(process.env.AI_BOT_MODEL) ?? "gpt-4o-mini"];
-    const reply = await tryOpenAiCompatibleReply(baseUrl, customKey, models, persona, history, latestUserMessage);
+    const reply = await tryOpenAiCompatibleReply(baseUrl, customKey, models, systemPrompt, history, latestUserMessage);
     if (reply) return reply;
   }
 
@@ -547,7 +606,7 @@ export async function generateBotReply(
       "https://integrate.api.nvidia.com/v1",
       nvidiaKey,
       nvidiaModels,
-      persona,
+      systemPrompt,
       history,
       latestUserMessage,
     );
@@ -561,7 +620,7 @@ export async function generateBotReply(
       "https://api.groq.com/openai/v1",
       groqKey,
       groqModels.slice(0, 5),
-      persona,
+      systemPrompt,
       history,
       latestUserMessage,
     );
@@ -578,7 +637,7 @@ export async function generateBotReply(
       "https://openrouter.ai/api/v1",
       openRouterKey,
       orModels,
-      persona,
+      systemPrompt,
       history,
       latestUserMessage,
     );
@@ -591,7 +650,7 @@ export async function generateBotReply(
       "https://api.openai.com/v1",
       openAiKey,
       [cleanEnv(process.env.AI_BOT_MODEL) ?? "gpt-4o-mini"],
-      persona,
+      systemPrompt,
       history,
       latestUserMessage,
     );
@@ -602,7 +661,7 @@ export async function generateBotReply(
       "https://api.x.ai/v1",
       xaiKey,
       [cleanEnv(process.env.AI_BOT_MODEL) ?? "grok-3-mini"],
-      persona,
+      systemPrompt,
       history,
       latestUserMessage,
     );
@@ -610,7 +669,7 @@ export async function generateBotReply(
   }
 
   // 6. Google Gemini
-  const geminiReply = await tryGeminiReply(persona, history, latestUserMessage);
+  const geminiReply = await tryGeminiReply(persona, systemPrompt, history, latestUserMessage);
   if (geminiReply) return geminiReply;
 
   // 7. Built-in fallback

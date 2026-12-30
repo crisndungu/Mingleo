@@ -7,7 +7,10 @@ import db from "@/lib/db";
 export const runtime = "nodejs";
 
 function parsePersona(raw: string | null): BotPersonaId {
-  return raw === "marcus" ? "marcus" : "aria";
+  if (raw === "marcus" || raw === "sanne" || raw === "clara" || raw === "lukas") {
+    return raw;
+  }
+  return "aria";
 }
 
 export async function GET(request: Request) {
@@ -99,7 +102,10 @@ export async function POST(request: Request) {
     [user.id, personaId, message],
   );
 
-  const reply = await generateBotReply(personaId, history, message);
+  const reply = await generateBotReply(personaId, history, message, {
+    userGender: user.gender,
+    userName: user.display_name,
+  });
 
   await db.execute(
     "INSERT INTO bot_messages (user_id, persona, sender_role, body) VALUES (?, ?, 'bot', ?)",
