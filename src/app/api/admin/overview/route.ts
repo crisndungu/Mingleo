@@ -66,6 +66,10 @@ export async function GET() {
       c.creator_id AS "creatorId",
       u.display_name AS "creatorName",
       u.email AS "creatorEmail",
+      u.role AS "creatorRole",
+      COALESCE(p.creator_enabled, 0) AS "creatorEnabled",
+      COALESCE(p.escort_enabled, 0) AS "escortEnabled",
+      COALESCE(p.verification_status, 'not_started') AS "verificationStatus",
       c.title,
       c.preview AS "caption",
       c.media_type AS "mediaType",
@@ -74,8 +78,9 @@ export async function GET() {
       c.created_at AS "createdAt"
     FROM creator_content c
     JOIN users u ON u.id = c.creator_id
+    LEFT JOIN creator_profiles p ON p.user_id = u.id
     ORDER BY c.created_at DESC, c.id DESC
-    LIMIT 100`,
+    LIMIT 300`,
   );
 
   const conversations = await db.queryAll(

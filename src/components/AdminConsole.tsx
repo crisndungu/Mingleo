@@ -49,6 +49,10 @@ type AdminContentItem = {
   creatorId: number;
   creatorName: string;
   creatorEmail: string;
+  creatorRole?: string;
+  creatorEnabled?: number;
+  escortEnabled?: number;
+  verificationStatus?: string;
   title: string;
   caption: string;
   mediaType: string;
@@ -183,6 +187,10 @@ export default function AdminConsole() {
   const [inboxSearch, setInboxSearch] = useState("");
   const [inboxRoleFilter, setInboxRoleFilter] = useState<"all" | "creator" | "escort" | "companion" | "flagged">("all");
   const [selectedInboxUserId, setSelectedInboxUserId] = useState<number | null>(null);
+  const [contentSearch, setContentSearch] = useState("");
+  const [contentRoleFilter, setContentRoleFilter] = useState<"all" | "creator" | "escort" | "companion">("all");
+  const [contentMediaFilter, setContentMediaFilter] = useState<"all" | "photos" | "videos">("all");
+  const [selectedContentCreatorId, setSelectedContentCreatorId] = useState<number | "all">("all");
   const [selectedSupportUserId, setSelectedSupportUserId] = useState<number | null>(null);
   const [supportMessages, setSupportMessages] = useState<AdminSupportMessage[]>([]);
   const [supportReplyDraft, setSupportReplyDraft] = useState("");
@@ -444,6 +452,11 @@ export default function AdminConsole() {
   const openCount = reports.filter((report) => report.status === "open").length;
   const pendingVerificationCount = users.filter((item) => item.verificationStatus === "pending").length;
   const bannedCount = users.filter((item) => Boolean(item.bannedAt)).length;
+  const totalUsersCount = users.length;
+  const creatorsCount = users.filter((item) => item.creatorEnabled === 1).length;
+  const escortsCount = users.filter((item) => item.escortEnabled === 1).length;
+  const companionsCount = users.filter((item) => item.role === "companion").length;
+  const verifiedCount = users.filter((item) => item.verificationStatus === "verified").length;
 
   const filteredUsers = users.filter((item) => {
     const q = search.trim().toLowerCase();
@@ -469,7 +482,12 @@ export default function AdminConsole() {
 
   return (
     <div className="admin-console">
-      <div className="admin-stats admin-stats-4">
+      <div className="admin-stats admin-stats-5">
+        <div className="admin-stat-card">
+          <span>Registered users</span>
+          <strong>{totalUsersCount.toLocaleString()}</strong>
+          <small>{creatorsCount} creators · {escortsCount} escorts · {companionsCount} companions · {verifiedCount} verified</small>
+        </div>
         <div className="admin-stat-card">
           <span>Gross revenue</span>
           <strong>KES {finance.grossRevenueKes.toLocaleString()}</strong>
@@ -781,51 +799,185 @@ export default function AdminConsole() {
           </div>
         )
       ) : tab === "content" ? (
-        content.length === 0 ? (
-          <div className="empty-state">No creator photos or videos have been posted yet.</div>
-        ) : (
-          <div className="admin-list">
-            {content.map((post) => (
-              <article className="admin-card" key={post.id}>
-                <div className="admin-card-top">
-                  <div className="studio-badges">
-                    <span className="profile-badge">{post.mediaType.startsWith("video/") ? "Video" : "Photo"}</span>
-                    {post.isViewOnce === 1 && <span className="profile-badge profile-badge-warn">View once</span>}
-                    <span className="profile-badge profile-badge-muted">KES {post.priceKes}</span>
+        (() => {
+          const cq = contentSearch.trim().toLowerCase();
+          const creatorGroupsMap = new Map<
+            number,
+            {
+              creatorId: number;
+              creatorName: string;
+              creatorEmail: string;
+              creatorRole: string;
+              creatorEnabled: number;
+              escortEnabled: number;
+              verificationStatus: string;
+              posts: AdminContentItem[];
+            }
+          >();
+          for (const post of content) {
+            const existing = creatorGroupsMap.get(post.creatorId);
+            if (existing) {
+              existing.posts.push(post);
+            } else {
+              creatorGroupsMap.set(post.creatorId, {
+                creatorId: post.creatorId,
+                creatorName: post.creatorName,
+                creatorEmail: post.creatorEmail,
+                creatorRole: post.creatorRole ?? "member",
+                creatorEnabled: post.creatorEnabled ?? 0,
+                escortEnabled: post.escortEnabled ?? 0,
+                verificationStatus: post.verificationStatus ?? "not_started",
+                posts: [post],
+              });
+            }
+          }
+
+          const filteredGroups = Array.from(creatorGroupsMap.values()).filter((g) => {
+            if (contentRoleFilter === "creator" && g.creatorEnabled !== 1) return false;
+            if (contentRoleFilter === "escort" && g.escortEnabled !== 1) return false;
+            if (contentRoleFilter === "companion" && g.creatorRole !== "companion") return false;
+            if (!cq) return true;
+            return (
+              g.creatorName.toLowerCase().includes(cq) ||
+              g.creatorEmail.toLowerCase().includes(cq) ||
+              g.posts.some((p) => p.title.toLowerCase().includes(cq))
+            );
+          });
+
+          const visiblePosts = (
+            selectedContentCreatorId === "all"
+              ? filteredGroups.flatMap((g) => g.posts)
+              : filteredGroups.find((g) => g.creatorId === selectedContentCreatorId)?.posts ?? []
+          ).filter((p) => {
+            if (contentMediaFilter === "photos") return !p.mediaType.startsWith("video/");
+            if (contentMediaFilter === "videos") return p.mediaType.startsWith("video/");
+            return true;
+          });
+
+          return content.length === 0 ? (
+            <div className="empty-state">No creator photos or videos have been posted yet.</div>
+          ) : (
+            <div className="admin-content-shell">
+              <div className="admin-inbox-col">
+                <div className="admin-inbox-col-head">
+                  <strong>Creators & Posters ({filteredGroups.length})</strong>
+                  <input
+                    type="search"
+                    placeholder="Search name, email, or post…"
+                    value={contentSearch}
+                    onChange={(event) => setContentSearch(event.target.value)}
+                  />
+                  <select
+                    value={contentRoleFilter}
+                    onChange={(event) => setContentRoleFilter(event.target.value as typeof contentRoleFilter)}
+                    aria-label="Filter posters by role"
+                  >
+                    <option value="all">All roles</option>
+                    <option value="creator">Creators</option>
+                    <option value="escort">Escorts</option>
+                    <option value="companion">Companions</option>
+                  </select>
+                </div>
+                <div className="admin-inbox-scroll">
+                  <button
+                    type="button"
+                    className={`admin-inbox-item ${selectedContentCreatorId === "all" ? "is-selected" : ""}`}
+                    onClick={() => setSelectedContentCreatorId("all")}
+                  >
+                    <strong>All matching creators</strong>
+                    <span className="studio-meta">
+                      {filteredGroups.reduce((sum, g) => sum + g.posts.length, 0)} posts total
+                    </span>
+                  </button>
+                  {filteredGroups.map((g) => (
+                    <button
+                      type="button"
+                      key={g.creatorId}
+                      className={`admin-inbox-item ${selectedContentCreatorId === g.creatorId ? "is-selected" : ""}`}
+                      onClick={() => setSelectedContentCreatorId(g.creatorId)}
+                    >
+                      <div className="person-name-line">
+                        <strong>{g.creatorName}</strong>
+                        {g.verificationStatus === "verified" && <VerifiedBadge />}
+                      </div>
+                      <span className="studio-meta">
+                        {g.creatorEnabled === 1 ? "Creator" : g.escortEnabled === 1 ? "Escort" : g.creatorRole} · {g.posts.length} post{g.posts.length === 1 ? "" : "s"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="admin-inbox-col admin-inbox-viewer">
+                <div className="admin-inbox-col-head" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
+                  <div>
+                    <strong>
+                      {selectedContentCreatorId === "all"
+                        ? "All matching posts"
+                        : `${filteredGroups.find((g) => g.creatorId === selectedContentCreatorId)?.creatorName ?? "Creator"}’s posts`}
+                    </strong>
+                    <span className="studio-meta" style={{ marginLeft: 8 }}>({visiblePosts.length})</span>
                   </div>
-                  <span className="studio-meta">Post #{post.id} · {post.createdAt}</span>
-                </div>
-                <p className="admin-report-parties">
-                  <strong>{post.title}</strong> by {post.creatorName} ({post.creatorEmail})
-                </p>
-                {post.caption && <p className="admin-report-details">{post.caption}</p>}
-                <div className="studio-card-actions">
-                  <button
-                    type="button"
-                    className="profile-chip-btn"
-                    onClick={() =>
-                      setMediaPreview({
-                        url: `/api/admin/content/${post.id}`,
-                        mediaType: post.mediaType,
-                        title: `${post.title} — ${post.creatorName}`,
-                      })
-                    }
+                  <select
+                    value={contentMediaFilter}
+                    onChange={(event) => setContentMediaFilter(event.target.value as typeof contentMediaFilter)}
+                    aria-label="Filter media type"
+                    style={{ width: "auto" }}
                   >
-                    <Eye size={13} /> Inspect {post.mediaType.startsWith("video/") ? "video" : "photo"}
-                  </button>
-                  <button
-                    type="button"
-                    className="profile-chip-btn profile-chip-danger"
-                    disabled={busyKey === `content-${post.id}`}
-                    onClick={() => void deleteContentItem(post.id)}
-                  >
-                    <Trash2 size={13} /> Remove post
-                  </button>
+                    <option value="all">All media</option>
+                    <option value="photos">Photos only</option>
+                    <option value="videos">Videos only</option>
+                  </select>
                 </div>
-              </article>
-            ))}
-          </div>
-        )
+                <div className="admin-inbox-messages">
+                  {visiblePosts.length === 0 ? (
+                    <p className="loading-note">No posts match this filter.</p>
+                  ) : (
+                    visiblePosts.map((post) => (
+                      <article className="admin-card" key={post.id}>
+                        <div className="admin-card-top">
+                          <div className="studio-badges">
+                            <span className="profile-badge">{post.mediaType.startsWith("video/") ? "Video" : "Photo"}</span>
+                            {post.isViewOnce === 1 && <span className="profile-badge profile-badge-warn">View once</span>}
+                            <span className="profile-badge profile-badge-muted">KES {post.priceKes}</span>
+                          </div>
+                          <span className="studio-meta">Post #{post.id} · {post.createdAt}</span>
+                        </div>
+                        <p className="admin-report-parties">
+                          <strong>{post.title}</strong> by {post.creatorName} ({post.creatorEmail})
+                        </p>
+                        {post.caption && <p className="admin-report-details">{post.caption}</p>}
+                        <div className="studio-card-actions">
+                          <button
+                            type="button"
+                            className="profile-chip-btn"
+                            onClick={() =>
+                              setMediaPreview({
+                                url: `/api/admin/content/${post.id}`,
+                                mediaType: post.mediaType,
+                                title: `${post.title} — ${post.creatorName}`,
+                              })
+                            }
+                          >
+                            <Eye size={13} /> Inspect {post.mediaType.startsWith("video/") ? "video" : "photo"}
+                          </button>
+                          <button
+                            type="button"
+                            className="profile-chip-btn profile-chip-danger"
+                            disabled={busyKey === `content-${post.id}`}
+                            onClick={() => void deleteContentItem(post.id)}
+                          >
+                            <Trash2 size={13} /> Remove post
+                          </button>
+                        </div>
+                      </article>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()
       ) : tab === "chats" ? (
         (() => {
           const iq = inboxSearch.trim().toLowerCase();
