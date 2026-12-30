@@ -334,6 +334,17 @@ async function ensurePgSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         CREATE INDEX IF NOT EXISTS bot_messages_user_persona ON bot_messages(user_id, persona, id);
+
+        CREATE TABLE IF NOT EXISTS support_messages (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          category TEXT NOT NULL DEFAULT 'General Help',
+          sender_role TEXT NOT NULL CHECK(sender_role IN ('user', 'admin')),
+          body TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'replied', 'resolved')),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS support_messages_user_idx ON support_messages(user_id, id);
       `);
       await pool.query(`
         ALTER TABLE users ADD COLUMN IF NOT EXISTS gender TEXT NOT NULL DEFAULT 'unspecified';
@@ -611,6 +622,16 @@ function getSqlite(): Database.Database {
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS bot_messages_user_persona ON bot_messages(user_id, persona, id);
+    CREATE TABLE IF NOT EXISTS support_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      category TEXT NOT NULL DEFAULT 'General Help',
+      sender_role TEXT NOT NULL CHECK(sender_role IN ('user', 'admin')),
+      body TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'replied', 'resolved')),
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS support_messages_user_idx ON support_messages(user_id, id);
   `);
 
   const userColumns = sqlite.prepare("PRAGMA table_info(users)").all() as { name: string }[];

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Ban, BarChart3, CheckCircle2, Eye, Film, MessageSquare, ShieldAlert, ShieldCheck, ShieldX, Trash2, UserCheck, Wallet } from "lucide-react";
+import { AlertTriangle, Ban, BarChart3, CheckCircle2, Eye, Film, LifeBuoy, MessageSquare, Send, ShieldAlert, ShieldCheck, ShieldX, Trash2, UserCheck, Wallet } from "lucide-react";
+import MediaLightbox from "@/components/MediaLightbox";
 import VerifiedBadge from "@/components/VerifiedBadge";
 
 type AdminReport = {
@@ -50,7 +51,7 @@ type AdminContentItem = {
   creatorEmail: string;
   title: string;
   caption: string;
-  mediaType: "image" | "video";
+  mediaType: string;
   isViewOnce: number;
   priceKes: number;
   createdAt: string;
@@ -144,20 +145,51 @@ type AdminChatMessage = {
   createdAt: string;
 };
 
+type AdminSupportThread = {
+  userId: number;
+  displayName: string;
+  email: string;
+  role: string;
+  creatorEnabled: number;
+  escortEnabled: number;
+  latestCategory: string;
+  latestMessage: string;
+  latestSenderRole: string;
+  latestStatus: string;
+  latestAt: string;
+  messageCount: number;
+};
+
+type AdminSupportMessage = {
+  id: number;
+  category: string;
+  senderRole: "user" | "admin";
+  body: string;
+  status: string;
+  createdAt: string;
+};
+
 export default function AdminConsole() {
-  const [tab, setTab] = useState<"finance" | "reports" | "users" | "content" | "chats">("finance");
+  const [tab, setTab] = useState<"finance" | "reports" | "users" | "content" | "chats" | "support">("finance");
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [content, setContent] = useState<AdminContentItem[]>([]);
   const [conversations, setConversations] = useState<AdminConversation[]>([]);
   const [creatorLedger, setCreatorLedger] = useState<CreatorLedgerRow[]>([]);
+  const [supportThreads, setSupportThreads] = useState<AdminSupportThread[]>([]);
   const [finance, setFinance] = useState<AdminFinance>(emptyFinance);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | "pending_verification" | "creator" | "escort" | "companion" | "banned">("all");
+  const [inboxSearch, setInboxSearch] = useState("");
+  const [inboxRoleFilter, setInboxRoleFilter] = useState<"all" | "creator" | "escort" | "companion" | "flagged">("all");
+  const [selectedInboxUserId, setSelectedInboxUserId] = useState<number | null>(null);
+  const [selectedSupportUserId, setSelectedSupportUserId] = useState<number | null>(null);
+  const [supportMessages, setSupportMessages] = useState<AdminSupportMessage[]>([]);
+  const [supportReplyDraft, setSupportReplyDraft] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [evidenceUrl, setEvidenceUrl] = useState<string | null>(null);
-  const [mediaPreview, setMediaPreview] = useState<{ url: string; mediaType: "image" | "video"; title: string } | null>(null);
+  const [mediaPreview, setMediaPreview] = useState<{ url: string; mediaType: string; title: string } | null>(null);
   const [inspectedChat, setInspectedChat] = useState<{ conversation: AdminConversation; messages: AdminChatMessage[] } | null>(null);
   const [warningDraft, setWarningDraft] = useState("");
   const [error, setError] = useState("");
@@ -171,6 +203,7 @@ export default function AdminConsole() {
       content?: AdminContentItem[];
       conversations?: AdminConversation[];
       creatorLedger?: CreatorLedgerRow[];
+      supportThreads?: AdminSupportThread[];
       finance?: AdminFinance;
       error?: string;
     }>(response);
@@ -180,6 +213,7 @@ export default function AdminConsole() {
     setContent(result.content ?? []);
     setConversations(result.conversations ?? []);
     setCreatorLedger(result.creatorLedger ?? []);
+    setSupportThreads(result.supportThreads ?? []);
     setFinance(result.finance ?? emptyFinance);
   }
 
@@ -193,6 +227,7 @@ export default function AdminConsole() {
           content?: AdminContentItem[];
           conversations?: AdminConversation[];
           creatorLedger?: CreatorLedgerRow[];
+          supportThreads?: AdminSupportThread[];
           finance?: AdminFinance;
           error?: string;
         }>(response);
@@ -203,6 +238,7 @@ export default function AdminConsole() {
           setContent(result.content ?? []);
           setConversations(result.conversations ?? []);
           setCreatorLedger(result.creatorLedger ?? []);
+          setSupportThreads(result.supportThreads ?? []);
           setFinance(result.finance ?? emptyFinance);
         }
       })
@@ -364,6 +400,45 @@ export default function AdminConsole() {
     }
   }
 
+  async function loadSupportThread(userId: number) {
+    setError("");
+    setSelectedSupportUserId(userId);
+    setBusyKey(`support-${userId}`);
+    try {
+      const response = await fetch(`/api/admin/support/${userId}`, { cache: "no-store" });
+      const result = await parseJsonSafe<{ messages?: AdminSupportMessage[]; error?: string }>(response);
+      if (!response.ok) throw new Error(result.error ?? "Support thread could not be loaded.");
+      setSupportMessages(result.messages ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Support thread could not be loaded.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function sendSupportReply(userId: number, status: "replied" | "resolved") {
+    setError("");
+    setNotice("");
+    setBusyKey(`support-send-${userId}`);
+    try {
+      const response = await fetch(`/api/admin/support/${userId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: supportReplyDraft, status }),
+      });
+      const result = await parseJsonSafe<{ messages?: AdminSupportMessage[]; error?: string }>(response);
+      if (!response.ok) throw new Error(result.error ?? "Reply could not be sent.");
+      setSupportMessages(result.messages ?? []);
+      setSupportReplyDraft("");
+      await loadOverview();
+      setNotice(status === "resolved" ? "Support thread marked resolved." : "Reply sent to user.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reply could not be sent.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   if (loading) return <p className="loading-note">Loading moderation console…</p>;
 
   const openCount = reports.filter((report) => report.status === "open").length;
@@ -462,6 +537,15 @@ export default function AdminConsole() {
           onClick={() => setTab("chats")}
         >
           <MessageSquare size={14} /> Inboxes & Warnings ({conversations.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "support"}
+          className={`admin-tab ${tab === "support" ? "is-active" : ""}`}
+          onClick={() => setTab("support")}
+        >
+          <LifeBuoy size={14} /> Support Desk ({supportThreads.filter((s) => s.latestStatus === "open").length})
         </button>
         <button
           type="button"
@@ -705,7 +789,7 @@ export default function AdminConsole() {
               <article className="admin-card" key={post.id}>
                 <div className="admin-card-top">
                   <div className="studio-badges">
-                    <span className="profile-badge">{post.mediaType === "video" ? "Video" : "Photo"}</span>
+                    <span className="profile-badge">{post.mediaType.startsWith("video/") ? "Video" : "Photo"}</span>
                     {post.isViewOnce === 1 && <span className="profile-badge profile-badge-warn">View once</span>}
                     <span className="profile-badge profile-badge-muted">KES {post.priceKes}</span>
                   </div>
@@ -727,7 +811,7 @@ export default function AdminConsole() {
                       })
                     }
                   >
-                    <Eye size={13} /> Inspect {post.mediaType}
+                    <Eye size={13} /> Inspect {post.mediaType.startsWith("video/") ? "video" : "photo"}
                   </button>
                   <button
                     type="button"
@@ -743,46 +827,294 @@ export default function AdminConsole() {
           </div>
         )
       ) : tab === "chats" ? (
-        conversations.length === 0 ? (
-          <div className="empty-state">No conversations exist yet.</div>
-        ) : (
-          <div className="admin-list">
-            {conversations.map((conv) => (
-              <article className="admin-card" key={conv.id}>
-                <div className="admin-card-top">
-                  <div className="studio-badges">
-                    <span className="profile-badge">{conv.kind}</span>
-                    <span className="profile-badge profile-badge-muted">{conv.status}</span>
-                    {conv.adminWarning && <span className="profile-badge profile-badge-danger">Warned</span>}
-                    {conv.reportCount > 0 && (
-                      <span className="profile-badge profile-badge-warn">{conv.reportCount} report{conv.reportCount === 1 ? "" : "s"}</span>
-                    )}
-                  </div>
-                  <span className="studio-meta">
-                    Chat #{conv.id} · {conv.messageCount} msgs · {conv.imageCount} photos
-                  </span>
+        (() => {
+          const iq = inboxSearch.trim().toLowerCase();
+          const peopleWithChats = users
+            .map((u) => {
+              const userChats = conversations.filter((c) => c.memberId === u.id || c.companionId === u.id);
+              const warnedCount = userChats.filter((c) => Boolean(c.adminWarning) || c.reportCount > 0).length;
+              return { user: u, userChats, warnedCount };
+            })
+            .filter(({ user: u, userChats, warnedCount }) => {
+              if (userChats.length === 0) return false;
+              if (iq && !u.displayName.toLowerCase().includes(iq) && !u.email.toLowerCase().includes(iq) && !u.country.toLowerCase().includes(iq)) {
+                return false;
+              }
+              if (inboxRoleFilter === "creator") return u.creatorEnabled === 1;
+              if (inboxRoleFilter === "escort") return u.escortEnabled === 1;
+              if (inboxRoleFilter === "companion") return u.role === "companion";
+              if (inboxRoleFilter === "flagged") return warnedCount > 0;
+              return true;
+            });
+
+          const activePerson =
+            peopleWithChats.find((p) => p.user.id === selectedInboxUserId) ?? peopleWithChats[0] ?? null;
+          const activeUserChats = activePerson?.userChats ?? [];
+
+          return (
+            <div className="admin-inbox-shell">
+              <div className="admin-inbox-col admin-inbox-people">
+                <div className="admin-inbox-col-head">
+                  <strong>Accounts ({peopleWithChats.length})</strong>
+                  <input
+                    type="search"
+                    placeholder="Search creator, escort, member…"
+                    value={inboxSearch}
+                    onChange={(event) => setInboxSearch(event.target.value)}
+                  />
+                  <select
+                    value={inboxRoleFilter}
+                    onChange={(event) => setInboxRoleFilter(event.target.value as typeof inboxRoleFilter)}
+                    aria-label="Filter inbox accounts"
+                  >
+                    <option value="all">All roles</option>
+                    <option value="creator">Creators</option>
+                    <option value="escort">Escorts</option>
+                    <option value="companion">Companions</option>
+                    <option value="flagged">Flagged / Warned</option>
+                  </select>
                 </div>
-                <p className="admin-report-parties">
-                  <strong>{conv.memberName}</strong> ({conv.memberEmail}) ↔{" "}
-                  <strong>{conv.companionName}</strong> ({conv.companionEmail})
-                </p>
-                {conv.adminWarning && (
-                  <p className="form-error">Active warning: {conv.adminWarning}</p>
+                <div className="admin-inbox-scroll">
+                  {peopleWithChats.length === 0 ? (
+                    <p className="loading-note" style={{ padding: 14 }}>No matching accounts with chats.</p>
+                  ) : (
+                    peopleWithChats.map(({ user: u, userChats, warnedCount }) => (
+                      <button
+                        type="button"
+                        key={u.id}
+                        className={`admin-inbox-item ${activePerson?.user.id === u.id ? "is-selected" : ""}`}
+                        onClick={() => {
+                          setSelectedInboxUserId(u.id);
+                          setInspectedChat(null);
+                        }}
+                      >
+                        <div className="person-name-line">
+                          <strong>{u.displayName}</strong>
+                          {u.verificationStatus === "verified" && <VerifiedBadge />}
+                          {warnedCount > 0 && <span className="profile-badge profile-badge-danger">{warnedCount}</span>}
+                        </div>
+                        <span className="studio-meta">
+                          {u.creatorEnabled === 1 ? "Creator" : u.escortEnabled === 1 ? "Escort" : u.role} · {userChats.length} chat{userChats.length === 1 ? "" : "s"}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="admin-inbox-col admin-inbox-threads">
+                <div className="admin-inbox-col-head">
+                  <strong>{activePerson ? `${activePerson.user.displayName}’s Inboxes` : "Conversations"}</strong>
+                </div>
+                <div className="admin-inbox-scroll">
+                  {activeUserChats.length === 0 ? (
+                    <p className="loading-note" style={{ padding: 14 }}>Select an account to view their inboxes.</p>
+                  ) : (
+                    activeUserChats.map((conv) => {
+                      const peerName =
+                        activePerson && conv.memberId === activePerson.user.id
+                          ? conv.companionName
+                          : conv.memberName;
+                      const isActiveConv = inspectedChat?.conversation.id === conv.id;
+                      return (
+                        <button
+                          type="button"
+                          key={conv.id}
+                          className={`admin-inbox-item ${isActiveConv ? "is-selected" : ""}`}
+                          onClick={() => void openConversationInspector(conv)}
+                        >
+                          <div className="person-name-line">
+                            <strong>With {peerName}</strong>
+                            {conv.adminWarning && <span className="profile-badge profile-badge-danger">Warned</span>}
+                            {conv.reportCount > 0 && <span className="profile-badge profile-badge-warn">{conv.reportCount} report</span>}
+                          </div>
+                          <span className="studio-meta">
+                            {conv.kind} · {conv.messageCount} msgs · {conv.imageCount} photos
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div className="admin-inbox-col admin-inbox-viewer">
+                {!inspectedChat ? (
+                  <div className="admin-inbox-empty">
+                    Select any conversation on the left to read messages, inspect shared photos, or issue a moderation warning.
+                  </div>
+                ) : (
+                  <>
+                    <div className="admin-inbox-col-head">
+                      <strong>
+                        {inspectedChat.conversation.memberName} ↔ {inspectedChat.conversation.companionName}
+                      </strong>
+                      <span className="studio-meta">
+                        {inspectedChat.conversation.kind} · {inspectedChat.conversation.status}
+                      </span>
+                    </div>
+                    <div className="admin-inbox-messages">
+                      {inspectedChat.messages.length === 0 ? (
+                        <p className="loading-note">No messages in this conversation yet.</p>
+                      ) : (
+                        inspectedChat.messages.map((msg) => (
+                          <div key={msg.id} className="admin-inbox-msg">
+                            <div className="admin-inbox-msg-meta">
+                              <strong>{msg.senderName}</strong>
+                              <span>{msg.createdAt}</span>
+                            </div>
+                            {msg.imageKey && (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={`/api/messages/${msg.id}/image`}
+                                alt="Shared in chat"
+                                className="chat-shared-image"
+                              />
+                            )}
+                            {msg.body && <div>{msg.body}</div>}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                    <div className="admin-inbox-warn-box">
+                      <label>
+                        Moderation warning (shown inside both participants’ inbox)
+                        <input
+                          type="text"
+                          maxLength={300}
+                          placeholder="e.g. Off-platform contact details are not allowed here."
+                          value={warningDraft}
+                          onChange={(event) => setWarningDraft(event.target.value)}
+                        />
+                      </label>
+                      <div className="studio-card-actions">
+                        <button
+                          type="button"
+                          className="profile-chip-btn profile-chip-danger-solid"
+                          disabled={busyKey === `warn-${inspectedChat.conversation.id}`}
+                          onClick={() => void sendConversationWarning(inspectedChat.conversation.id, warningDraft)}
+                        >
+                          <AlertTriangle size={13} /> {warningDraft.trim() ? "Send / update warning" : "Clear warning"}
+                        </button>
+                        {inspectedChat.conversation.adminWarning && (
+                          <button
+                            type="button"
+                            className="profile-chip-btn"
+                            disabled={busyKey === `warn-${inspectedChat.conversation.id}`}
+                            onClick={() => {
+                              setWarningDraft("");
+                              void sendConversationWarning(inspectedChat.conversation.id, "");
+                            }}
+                          >
+                            Clear warning
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </>
                 )}
-                <div className="studio-card-actions">
+              </div>
+            </div>
+          );
+        })()
+      ) : tab === "support" ? (
+        <div className="admin-support-shell">
+          <div className="admin-inbox-col">
+            <div className="admin-inbox-col-head">
+              <strong>Support Requests ({supportThreads.length})</strong>
+            </div>
+            <div className="admin-inbox-scroll">
+              {supportThreads.length === 0 ? (
+                <p className="loading-note" style={{ padding: 14 }}>No creator or user support messages yet.</p>
+              ) : (
+                supportThreads.map((st) => (
                   <button
                     type="button"
-                    className="profile-chip-btn"
-                    disabled={busyKey === `chat-${conv.id}`}
-                    onClick={() => void openConversationInspector(conv)}
+                    key={st.userId}
+                    className={`admin-inbox-item ${selectedSupportUserId === st.userId ? "is-selected" : ""}`}
+                    onClick={() => void loadSupportThread(st.userId)}
                   >
-                    <Eye size={13} /> Open inbox & warn
+                    <div className="person-name-line">
+                      <strong>{st.displayName}</strong>
+                      <span
+                        className={`profile-badge ${
+                          st.latestStatus === "open"
+                            ? "profile-badge-warn"
+                            : st.latestStatus === "replied"
+                              ? "profile-badge-ok"
+                              : "profile-badge-muted"
+                        }`}
+                      >
+                        {st.latestStatus}
+                      </span>
+                    </div>
+                    <span className="studio-meta">{st.latestCategory} · {st.messageCount} msgs</span>
+                    <span className="chat-contact-preview">{st.latestMessage}</span>
                   </button>
-                </div>
-              </article>
-            ))}
+                ))
+              )}
+            </div>
           </div>
-        )
+          <div className="admin-inbox-col admin-inbox-viewer">
+            {selectedSupportUserId === null ? (
+              <div className="admin-inbox-empty">
+                Select a creator, escort, or companion ticket on the left to read and reply.
+              </div>
+            ) : (
+              <>
+                <div className="admin-inbox-col-head">
+                  <strong>
+                    {supportThreads.find((t) => t.userId === selectedSupportUserId)?.displayName ?? "Support Thread"}
+                  </strong>
+                  <span className="studio-meta">
+                    {supportThreads.find((t) => t.userId === selectedSupportUserId)?.email}
+                  </span>
+                </div>
+                <div className="admin-inbox-messages">
+                  {supportMessages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className={`support-msg ${msg.senderRole === "admin" ? "is-mine" : "is-admin"}`}
+                    >
+                      <div className="support-msg-meta">
+                        <strong>{msg.senderRole === "admin" ? "Admin (You)" : "User"}</strong>
+                        <span>{msg.category} · {msg.createdAt}</span>
+                      </div>
+                      <p>{msg.body}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="admin-inbox-warn-box">
+                  <textarea
+                    rows={2}
+                    maxLength={1000}
+                    placeholder="Write a helpful reply…"
+                    value={supportReplyDraft}
+                    onChange={(event) => setSupportReplyDraft(event.target.value)}
+                  />
+                  <div className="studio-card-actions">
+                    <button
+                      type="button"
+                      className="button button-small button-dark"
+                      disabled={busyKey === `support-send-${selectedSupportUserId}` || !supportReplyDraft.trim()}
+                      onClick={() => void sendSupportReply(selectedSupportUserId, "replied")}
+                    >
+                      <Send size={13} /> Send reply
+                    </button>
+                    <button
+                      type="button"
+                      className="profile-chip-btn"
+                      disabled={busyKey === `support-send-${selectedSupportUserId}`}
+                      onClick={() => void sendSupportReply(selectedSupportUserId, "resolved")}
+                    >
+                      <CheckCircle2 size={13} /> Mark resolved
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       ) : (
         <div className="admin-users-panel">
           <div className="admin-filters">
@@ -892,114 +1224,21 @@ export default function AdminConsole() {
       )}
 
       {evidenceUrl && (
-        <div
-          className="creator-viewer"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Report screenshot evidence"
-          onMouseDown={(event) => { if (event.target === event.currentTarget) setEvidenceUrl(null); }}
-        >
-          <div className="creator-viewer-panel">
-            <button className="creator-viewer-close" onClick={() => setEvidenceUrl(null)}>Close</button>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={evidenceUrl} alt="Submitted report screenshot proof" />
-          </div>
-        </div>
+        <MediaLightbox
+          url={evidenceUrl}
+          mediaType="image/jpeg"
+          title="Verification / Report Evidence"
+          onClose={() => setEvidenceUrl(null)}
+        />
       )}
 
       {mediaPreview && (
-        <div
-          className="creator-viewer"
-          role="dialog"
-          aria-modal="true"
-          aria-label={mediaPreview.title}
-          onMouseDown={(event) => { if (event.target === event.currentTarget) setMediaPreview(null); }}
-        >
-          <div className="creator-viewer-panel">
-            <button className="creator-viewer-close" onClick={() => setMediaPreview(null)}>Close</button>
-            {mediaPreview.mediaType === "video" ? (
-              <video src={mediaPreview.url} controls autoPlay playsInline style={{ maxWidth: "100%", maxHeight: "75vh" }} />
-            ) : (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img src={mediaPreview.url} alt={mediaPreview.title} />
-            )}
-          </div>
-        </div>
-      )}
-
-      {inspectedChat && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onMouseDown={(event) => { if (event.target === event.currentTarget) setInspectedChat(null); }}
-        >
-          <div className="modal-panel" style={{ maxWidth: 640, maxHeight: "85vh", display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h2 style={{ margin: 0 }}>
-                {inspectedChat.conversation.memberName} ↔ {inspectedChat.conversation.companionName}
-              </h2>
-              <button type="button" className="profile-chip-btn" onClick={() => setInspectedChat(null)}>Close</button>
-            </div>
-            <div style={{ overflowY: "auto", maxHeight: "42vh", display: "flex", flexDirection: "column", gap: 8, padding: 10, border: "1px solid #e6e0d5", background: "#fffdf8" }}>
-              {inspectedChat.messages.length === 0 ? (
-                <p style={{ margin: 0, color: "#74746a" }}>No messages in this conversation yet.</p>
-              ) : (
-                inspectedChat.messages.map((msg) => (
-                  <div key={msg.id} style={{ padding: "8px 10px", background: "#f4f0e8", borderRadius: 6, fontSize: 12.5 }}>
-                    <div style={{ fontWeight: 700, fontSize: 11, color: "#54574e", marginBottom: 3 }}>
-                      {msg.senderName} · {msg.createdAt}
-                    </div>
-                    {msg.imageKey && (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={`/api/messages/${msg.id}/image`}
-                        alt="Chat attachment"
-                        style={{ maxWidth: 220, maxHeight: 180, borderRadius: 6, marginBottom: 4, display: "block" }}
-                      />
-                    )}
-                    {msg.body && <div>{msg.body}</div>}
-                  </div>
-                ))
-              )}
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <label style={{ fontSize: 12, fontWeight: 600 }}>
-                Admin moderation warning (shown in both participants’ inbox)
-                <input
-                  type="text"
-                  maxLength={300}
-                  placeholder="e.g. Do not share off-platform contact details or phone numbers."
-                  value={warningDraft}
-                  onChange={(event) => setWarningDraft(event.target.value)}
-                  style={{ width: "100%", marginTop: 4, padding: "8px 10px", border: "1px solid #ded9cf" }}
-                />
-              </label>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  type="button"
-                  className="profile-chip-btn profile-chip-danger-solid"
-                  disabled={busyKey === `warn-${inspectedChat.conversation.id}`}
-                  onClick={() => void sendConversationWarning(inspectedChat.conversation.id, warningDraft)}
-                >
-                  <AlertTriangle size={13} /> {warningDraft.trim() ? "Send / update warning" : "Clear warning"}
-                </button>
-                {inspectedChat.conversation.adminWarning && (
-                  <button
-                    type="button"
-                    className="profile-chip-btn"
-                    disabled={busyKey === `warn-${inspectedChat.conversation.id}`}
-                    onClick={() => {
-                      setWarningDraft("");
-                      void sendConversationWarning(inspectedChat.conversation.id, "");
-                    }}
-                  >
-                    Clear warning
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        <MediaLightbox
+          url={mediaPreview.url}
+          mediaType={mediaPreview.mediaType}
+          title={mediaPreview.title}
+          onClose={() => setMediaPreview(null)}
+        />
       )}
     </div>
   );

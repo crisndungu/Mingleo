@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, CheckCircle2, Circle, Sparkles } from "lucide-re
 import ProductHeader from "@/components/ProductHeader";
 import ProfileHeaderEditor from "@/components/ProfileHeaderEditor";
 import CreatorProfileForm from "@/components/CreatorProfileForm";
+import AdminSupportCard from "@/components/AdminSupportCard";
 import { isAdminUser } from "@/lib/admin";
 import { getCurrentUser } from "@/lib/auth";
 import db from "@/lib/db";
@@ -106,6 +107,8 @@ export default async function ProfileSettingsPage() {
                   Adult confirmation (18+) is required to enable creator or escort features.
                 </div>
               )}
+
+              <AdminSupportCard />
             </div>
 
             <aside className="profile-hub-sidebar">

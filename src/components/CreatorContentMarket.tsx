@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Check, Eye, LockKeyhole, Play, Share2, Sparkles, X } from "lucide-react";
+import MediaLightbox from "@/components/MediaLightbox";
 
 type CreatorItem = {
   id: number;
@@ -330,18 +331,13 @@ export default function CreatorContentMarket({
       )}
 
       {activeMedia && (
-        <div className="creator-viewer" role="dialog" aria-modal="true" aria-label="View-once creator content">
-          <div className="creator-viewer-panel">
-            <button className="creator-viewer-close" onClick={() => setActiveMedia(null)}>Close</button>
-            {activeMedia.type.startsWith("image/") ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={activeMedia.url} alt="Unlocked creator content" />
-            ) : (
-              <video src={activeMedia.url} controls autoPlay controlsList="nodownload" disablePictureInPicture />
-            )}
-            <p>This view has been unlocked. Screenshots or recording may still be possible.</p>
-          </div>
-        </div>
+        <MediaLightbox
+          url={activeMedia.url}
+          mediaType={activeMedia.type}
+          title="Unlocked creator post"
+          note="This view has been unlocked. Screenshots or recording may still be possible."
+          onClose={() => setActiveMedia(null)}
+        />
       )}
     </div>
   );

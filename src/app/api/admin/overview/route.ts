@@ -255,12 +255,52 @@ export async function GET() {
     addDay(ce.createdAt, "creatorEarningsKes", Number(ce.amount), 0);
   }
 
+  const supportThreads = await db.queryAll<{
+    userId: number;
+    displayName: string;
+    email: string;
+    role: string;
+    creatorEnabled: number;
+    escortEnabled: number;
+    latestCategory: string;
+    latestMessage: string;
+    latestSenderRole: string;
+    latestStatus: string;
+    latestAt: string;
+    messageCount: number;
+  }>(
+    `SELECT
+      u.id AS "userId",
+      u.display_name AS "displayName",
+      u.email,
+      u.role,
+      COALESCE(p.creator_enabled, 0) AS "creatorEnabled",
+      COALESCE(p.escort_enabled, 0) AS "escortEnabled",
+      (SELECT sm.category FROM support_messages sm WHERE sm.user_id = u.id ORDER BY sm.id DESC LIMIT 1) AS "latestCategory",
+      (SELECT sm.body FROM support_messages sm WHERE sm.user_id = u.id ORDER BY sm.id DESC LIMIT 1) AS "latestMessage",
+      (SELECT sm.sender_role FROM support_messages sm WHERE sm.user_id = u.id ORDER BY sm.id DESC LIMIT 1) AS "latestSenderRole",
+      (SELECT sm.status FROM support_messages sm WHERE sm.user_id = u.id ORDER BY sm.id DESC LIMIT 1) AS "latestStatus",
+      (SELECT sm.created_at FROM support_messages sm WHERE sm.user_id = u.id ORDER BY sm.id DESC LIMIT 1) AS "latestAt",
+      (SELECT COUNT(*) FROM support_messages sm WHERE sm.user_id = u.id) AS "messageCount"
+    FROM users u
+    LEFT JOIN creator_profiles p ON p.user_id = u.id
+    WHERE EXISTS (SELECT 1 FROM support_messages sm WHERE sm.user_id = u.id)`,
+  );
+
+  supportThreads.sort((a, b) => {
+    const aOpen = a.latestStatus === "open" ? 0 : 1;
+    const bOpen = b.latestStatus === "open" ? 0 : 1;
+    if (aOpen !== bOpen) return aOpen - bOpen;
+    return String(b.latestAt).localeCompare(String(a.latestAt));
+  });
+
   return NextResponse.json({
     reports,
     users,
     content,
     conversations,
     creatorLedger,
+    supportThreads,
     finance: {
       grossRevenueKes,
       grossRevenueUsd,
