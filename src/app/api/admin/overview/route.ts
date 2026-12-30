@@ -67,10 +67,10 @@ export async function GET() {
       u.display_name AS "creatorName",
       u.email AS "creatorEmail",
       c.title,
-      c.caption,
+      c.preview AS "caption",
       c.media_type AS "mediaType",
       c.is_view_once AS "isViewOnce",
-      c.price_usd AS "priceUsd",
+      c.price_kes AS "priceKes",
       c.created_at AS "createdAt"
     FROM creator_content c
     JOIN users u ON u.id = c.creator_id
@@ -105,5 +105,172 @@ export async function GET() {
     LIMIT 100`,
   );
 
-  return NextResponse.json({ reports, users, content, conversations });
+  const paymentRows = await db.queryAll<{
+    purpose: string;
+    amount: number;
+    currency: string;
+    createdAt: string;
+  }>(
+    `SELECT purpose, amount, currency, created_at AS "createdAt"
+     FROM payments WHERE status = 'success'`,
+  );
+
+  const guestPaymentRows = await db.queryAll<{
+    amount: number;
+    currency: string;
+    createdAt: string;
+  }>(
+    `SELECT amount, currency, created_at AS "createdAt"
+     FROM guest_payments WHERE status = 'success'`,
+  );
+
+  const creatorEarningRows = await db.queryAll<{
+    creatorId: number;
+    amount: number;
+    status: string;
+    createdAt: string;
+  }>(
+    `SELECT creator_id AS "creatorId", amount, status, created_at AS "createdAt"
+     FROM creator_earnings`,
+  );
+
+  const companionEarningRows = await db.queryAll<{
+    companionId: number;
+    amount: number;
+    status: string;
+    createdAt: string;
+  }>(
+    `SELECT companion_id AS "companionId", amount, status, created_at AS "createdAt"
+     FROM earnings`,
+  );
+
+  const creatorLedger = await db.queryAll<{
+    userId: number;
+    displayName: string;
+    email: string;
+    country: string;
+    role: string;
+    creatorEnabled: number;
+    escortEnabled: number;
+    verificationStatus: string;
+    postCount: number;
+    unlockCount: number;
+    creatorPendingKes: number;
+    creatorPaidKes: number;
+    companionPendingUsd: number;
+    companionPaidUsd: number;
+    payoutMethod: string | null;
+  }>(
+    `SELECT
+      u.id AS "userId",
+      u.display_name AS "displayName",
+      u.email,
+      u.country,
+      u.role,
+      COALESCE(p.creator_enabled, 0) AS "creatorEnabled",
+      COALESCE(p.escort_enabled, 0) AS "escortEnabled",
+      COALESCE(p.verification_status, 'not_started') AS "verificationStatus",
+      (SELECT COUNT(*) FROM creator_content c WHERE c.creator_id = u.id) AS "postCount",
+      (SELECT COUNT(*) FROM content_unlocks x JOIN creator_content c ON c.id = x.content_id WHERE c.creator_id = u.id)
+        + (SELECT COUNT(*) FROM guest_content_unlocks gx JOIN creator_content c ON c.id = gx.content_id WHERE c.creator_id = u.id) AS "unlockCount",
+      COALESCE((SELECT SUM(CASE WHEN ce.status = 'pending' THEN ce.amount ELSE 0 END) FROM creator_earnings ce WHERE ce.creator_id = u.id), 0) AS "creatorPendingKes",
+      COALESCE((SELECT SUM(CASE WHEN ce.status = 'paid' THEN ce.amount ELSE 0 END) FROM creator_earnings ce WHERE ce.creator_id = u.id), 0) AS "creatorPaidKes",
+      COALESCE((SELECT SUM(CASE WHEN e.status = 'pending' THEN e.amount ELSE 0 END) FROM earnings e WHERE e.companion_id = u.id), 0) AS "companionPendingUsd",
+      COALESCE((SELECT SUM(CASE WHEN e.status = 'paid' THEN e.amount ELSE 0 END) FROM earnings e WHERE e.companion_id = u.id), 0) AS "companionPaidUsd",
+      (SELECT pr.method FROM payout_recipients pr WHERE pr.user_id = u.id LIMIT 1) AS "payoutMethod"
+    FROM users u
+    LEFT JOIN creator_profiles p ON p.user_id = u.id
+    WHERE u.role = 'companion'
+       OR COALESCE(p.creator_enabled, 0) = 1
+       OR COALESCE(p.escort_enabled, 0) = 1
+       OR EXISTS (SELECT 1 FROM creator_earnings ce WHERE ce.creator_id = u.id)
+       OR EXISTS (SELECT 1 FROM earnings e WHERE e.companion_id = u.id)`,
+  );
+
+  creatorLedger.sort((a, b) => {
+    const aPending = Number(a.creatorPendingKes) + Number(a.companionPendingUsd) * 130;
+    const bPending = Number(b.creatorPendingKes) + Number(b.companionPendingUsd) * 130;
+    if (bPending !== aPending) return bPending - aPending;
+    return Number(b.unlockCount) - Number(a.unlockCount);
+  });
+
+  let grossRevenueKes = 0;
+  let grossRevenueUsd = 0;
+  const purposeMap = new Map<string, { purpose: string; count: number; amountKes: number; amountUsd: number }>();
+
+  for (const p of paymentRows) {
+    if (p.currency === "KES") grossRevenueKes += Number(p.amount);
+    else if (p.currency === "USD") grossRevenueUsd += Number(p.amount);
+    const entry = purposeMap.get(p.purpose) ?? { purpose: p.purpose, count: 0, amountKes: 0, amountUsd: 0 };
+    entry.count += 1;
+    if (p.currency === "KES") entry.amountKes += Number(p.amount);
+    else if (p.currency === "USD") entry.amountUsd += Number(p.amount);
+    purposeMap.set(p.purpose, entry);
+  }
+
+  for (const gp of guestPaymentRows) {
+    if (gp.currency === "KES") grossRevenueKes += Number(gp.amount);
+    const entry = purposeMap.get("creator_content") ?? { purpose: "creator_content", count: 0, amountKes: 0, amountUsd: 0 };
+    entry.count += 1;
+    if (gp.currency === "KES") entry.amountKes += Number(gp.amount);
+    purposeMap.set("creator_content", entry);
+  }
+
+  let creatorEarnedPendingKes = 0;
+  let creatorEarnedPaidKes = 0;
+  for (const ce of creatorEarningRows) {
+    if (ce.status === "paid") creatorEarnedPaidKes += Number(ce.amount);
+    else creatorEarnedPendingKes += Number(ce.amount);
+  }
+
+  let companionEarnedPendingUsd = 0;
+  let companionEarnedPaidUsd = 0;
+  for (const e of companionEarningRows) {
+    if (e.status === "paid") companionEarnedPaidUsd += Number(e.amount);
+    else companionEarnedPendingUsd += Number(e.amount);
+  }
+
+  // Build 14-day daily revenue & creator-earnings series
+  const dailyMap = new Map<string, { date: string; revenueKes: number; creatorEarningsKes: number; paymentsCount: number }>();
+  for (let i = 13; i >= 0; i -= 1) {
+    const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+    dailyMap.set(d, { date: d, revenueKes: 0, creatorEarningsKes: 0, paymentsCount: 0 });
+  }
+  const addDay = (isoLike: string | Date, field: "revenueKes" | "creatorEarningsKes", val: number, countInc = 0) => {
+    const day = new Date(isoLike).toISOString().slice(0, 10);
+    const bucket = dailyMap.get(day);
+    if (bucket) {
+      bucket[field] += val;
+      bucket.paymentsCount += countInc;
+    }
+  };
+  for (const p of paymentRows) {
+    if (p.currency === "KES") addDay(p.createdAt, "revenueKes", Number(p.amount), 1);
+    else addDay(p.createdAt, "revenueKes", Number(p.amount) * 130, 1);
+  }
+  for (const gp of guestPaymentRows) {
+    addDay(gp.createdAt, "revenueKes", Number(gp.amount), 1);
+  }
+  for (const ce of creatorEarningRows) {
+    addDay(ce.createdAt, "creatorEarningsKes", Number(ce.amount), 0);
+  }
+
+  return NextResponse.json({
+    reports,
+    users,
+    content,
+    conversations,
+    creatorLedger,
+    finance: {
+      grossRevenueKes,
+      grossRevenueUsd,
+      creatorEarnedPendingKes,
+      creatorEarnedPaidKes,
+      companionEarnedPendingUsd,
+      companionEarnedPaidUsd,
+      totalSuccessfulPayments: paymentRows.length + guestPaymentRows.length,
+      revenueByPurpose: Array.from(purposeMap.values()).sort((a, b) => b.amountKes - a.amountKes),
+      dailySeries: Array.from(dailyMap.values()),
+    },
+  });
 }

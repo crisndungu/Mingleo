@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Ban, CheckCircle2, Eye, Film, MessageSquare, ShieldAlert, ShieldCheck, ShieldX, Trash2, UserCheck } from "lucide-react";
+import { AlertTriangle, Ban, BarChart3, CheckCircle2, Eye, Film, MessageSquare, ShieldAlert, ShieldCheck, ShieldX, Trash2, UserCheck, Wallet } from "lucide-react";
 import VerifiedBadge from "@/components/VerifiedBadge";
 
 type AdminReport = {
@@ -52,9 +52,69 @@ type AdminContentItem = {
   caption: string;
   mediaType: "image" | "video";
   isViewOnce: number;
-  priceUsd: number;
+  priceKes: number;
   createdAt: string;
 };
+
+type CreatorLedgerRow = {
+  userId: number;
+  displayName: string;
+  email: string;
+  country: string;
+  role: string;
+  creatorEnabled: number;
+  escortEnabled: number;
+  verificationStatus: string;
+  postCount: number;
+  unlockCount: number;
+  creatorPendingKes: number;
+  creatorPaidKes: number;
+  companionPendingUsd: number;
+  companionPaidUsd: number;
+  payoutMethod: string | null;
+};
+
+type AdminFinance = {
+  grossRevenueKes: number;
+  grossRevenueUsd: number;
+  creatorEarnedPendingKes: number;
+  creatorEarnedPaidKes: number;
+  companionEarnedPendingUsd: number;
+  companionEarnedPaidUsd: number;
+  totalSuccessfulPayments: number;
+  revenueByPurpose: { purpose: string; count: number; amountKes: number; amountUsd: number }[];
+  dailySeries: { date: string; revenueKes: number; creatorEarningsKes: number; paymentsCount: number }[];
+};
+
+const emptyFinance: AdminFinance = {
+  grossRevenueKes: 0,
+  grossRevenueUsd: 0,
+  creatorEarnedPendingKes: 0,
+  creatorEarnedPaidKes: 0,
+  companionEarnedPendingUsd: 0,
+  companionEarnedPaidUsd: 0,
+  totalSuccessfulPayments: 0,
+  revenueByPurpose: [],
+  dailySeries: [],
+};
+
+const purposeLabels: Record<string, string> = {
+  creator_content: "Creator Content Unlocks",
+  escort_unlock: "Escort Contact Unlocks",
+  escort_signup: "Escort Verification Fees",
+  companion_membership: "Companion Memberships",
+  conversation: "Paid Conversations",
+};
+
+async function parseJsonSafe<T>(response: Response): Promise<T> {
+  const raw = await response.text();
+  if (!raw.trim()) return {} as T;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return {} as T;
+  }
+}
 
 type AdminConversation = {
   id: number;
@@ -85,11 +145,13 @@ type AdminChatMessage = {
 };
 
 export default function AdminConsole() {
-  const [tab, setTab] = useState<"reports" | "users" | "content" | "chats">("reports");
+  const [tab, setTab] = useState<"finance" | "reports" | "users" | "content" | "chats">("finance");
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [content, setContent] = useState<AdminContentItem[]>([]);
   const [conversations, setConversations] = useState<AdminConversation[]>([]);
+  const [creatorLedger, setCreatorLedger] = useState<CreatorLedgerRow[]>([]);
+  const [finance, setFinance] = useState<AdminFinance>(emptyFinance);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | "pending_verification" | "creator" | "escort" | "companion" | "banned">("all");
   const [loading, setLoading] = useState(true);
@@ -103,37 +165,45 @@ export default function AdminConsole() {
 
   async function loadOverview() {
     const response = await fetch("/api/admin/overview", { cache: "no-store" });
-    const result = (await response.json()) as {
+    const result = await parseJsonSafe<{
       reports?: AdminReport[];
       users?: AdminUser[];
       content?: AdminContentItem[];
       conversations?: AdminConversation[];
+      creatorLedger?: CreatorLedgerRow[];
+      finance?: AdminFinance;
       error?: string;
-    };
-    if (!response.ok) throw new Error(result.error ?? "Admin overview could not be loaded.");
+    }>(response);
+    if (!response.ok) throw new Error(result.error ?? `Admin overview could not be loaded (HTTP ${response.status}).`);
     setReports(result.reports ?? []);
     setUsers(result.users ?? []);
     setContent(result.content ?? []);
     setConversations(result.conversations ?? []);
+    setCreatorLedger(result.creatorLedger ?? []);
+    setFinance(result.finance ?? emptyFinance);
   }
 
   useEffect(() => {
     let active = true;
     fetch("/api/admin/overview", { cache: "no-store" })
       .then(async (response) => {
-        const result = (await response.json()) as {
+        const result = await parseJsonSafe<{
           reports?: AdminReport[];
           users?: AdminUser[];
           content?: AdminContentItem[];
           conversations?: AdminConversation[];
+          creatorLedger?: CreatorLedgerRow[];
+          finance?: AdminFinance;
           error?: string;
-        };
-        if (!response.ok) throw new Error(result.error ?? "Admin overview could not be loaded.");
+        }>(response);
+        if (!response.ok) throw new Error(result.error ?? `Admin overview could not be loaded (HTTP ${response.status}).`);
         if (active) {
           setReports(result.reports ?? []);
           setUsers(result.users ?? []);
           setContent(result.content ?? []);
           setConversations(result.conversations ?? []);
+          setCreatorLedger(result.creatorLedger ?? []);
+          setFinance(result.finance ?? emptyFinance);
         }
       })
       .catch((loadError: unknown) => {
@@ -224,8 +294,8 @@ export default function AdminConsole() {
     setBusyKey("seed");
     try {
       const response = await fetch("/api/demo/seed", { method: "POST" });
-      const result = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(result.error ?? "Test data could not be loaded.");
+      const result = await parseJsonSafe<{ error?: string }>(response);
+      if (!response.ok) throw new Error(result.error ?? `Test data could not be loaded (HTTP ${response.status}).`);
       await loadOverview();
       setNotice("Sample companions, creators, pending verification, report, and test chats loaded.");
     } catch (seedError) {
@@ -316,24 +386,47 @@ export default function AdminConsole() {
     return true;
   });
 
+  const maxDailyVal = Math.max(
+    100,
+    ...finance.dailySeries.map((d) => Math.max(d.revenueKes, d.creatorEarningsKes)),
+  );
+  const maxStreamKes = Math.max(1, ...finance.revenueByPurpose.map((s) => s.amountKes + s.amountUsd * 130));
+
   return (
     <div className="admin-console">
-      <div className="admin-stats">
+      <div className="admin-stats admin-stats-4">
         <div className="admin-stat-card">
-          <span>Open reports</span>
-          <strong>{openCount}</strong>
+          <span>Gross revenue</span>
+          <strong>KES {finance.grossRevenueKes.toLocaleString()}</strong>
+          <small>USD ${finance.grossRevenueUsd.toLocaleString()} · {finance.totalSuccessfulPayments} txns</small>
         </div>
         <div className="admin-stat-card">
-          <span>Pending verification</span>
-          <strong>{pendingVerificationCount}</strong>
+          <span>Pending payouts due</span>
+          <strong>KES {finance.creatorEarnedPendingKes.toLocaleString()}</strong>
+          <small>USD ${finance.companionEarnedPendingUsd.toLocaleString()} companion pending</small>
         </div>
         <div className="admin-stat-card">
-          <span>Banned accounts</span>
-          <strong>{bannedCount}</strong>
+          <span>Total paid out</span>
+          <strong>KES {finance.creatorEarnedPaidKes.toLocaleString()}</strong>
+          <small>USD ${finance.companionEarnedPaidUsd.toLocaleString()} companion paid</small>
+        </div>
+        <div className="admin-stat-card">
+          <span>Moderation queue</span>
+          <strong>{openCount} open / {pendingVerificationCount} verify</strong>
+          <small>{bannedCount} banned · {content.length} posts</small>
         </div>
       </div>
 
       <div className="admin-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "finance"}
+          className={`admin-tab ${tab === "finance" ? "is-active" : ""}`}
+          onClick={() => setTab("finance")}
+        >
+          <BarChart3 size={14} /> Overview & Finance
+        </button>
         <button
           type="button"
           role="tab"
@@ -384,7 +477,165 @@ export default function AdminConsole() {
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="payout-message" role="status">{notice}</p>}
 
-      {tab === "reports" ? (
+      {tab === "finance" ? (
+        <div className="admin-finance-grid">
+          <section className="admin-panel-card">
+            <div className="admin-panel-head">
+              <div>
+                <div className="product-kicker">14-DAY PERFORMANCE</div>
+                <h3>Revenue vs. Creator Earnings (KES)</h3>
+              </div>
+              <div className="admin-chart-legend">
+                <span><i style={{ background: "#234232" }} /> Gross revenue</span>
+                <span><i style={{ background: "#d45d4a" }} /> Creator earned</span>
+              </div>
+            </div>
+            <div className="admin-chart-wrap">
+              <svg viewBox="0 0 640 190" className="admin-svg-chart" role="img" aria-label="14-day revenue and creator earnings chart">
+                {[0.25, 0.5, 0.75, 1].map((step) => (
+                  <line
+                    key={step}
+                    x1="12"
+                    x2="628"
+                    y1={155 - step * 130}
+                    y2={155 - step * 130}
+                    stroke="#ece6da"
+                    strokeDasharray="3 3"
+                  />
+                ))}
+                {finance.dailySeries.map((day, idx) => {
+                  const slotW = 616 / Math.max(1, finance.dailySeries.length);
+                  const x = 12 + idx * slotW;
+                  const revH = Math.max(2, (day.revenueKes / maxDailyVal) * 130);
+                  const earnH = Math.max(2, (day.creatorEarningsKes / maxDailyVal) * 130);
+                  return (
+                    <g key={day.date}>
+                      <rect
+                        x={x + 6}
+                        y={155 - revH}
+                        width={12}
+                        height={revH}
+                        rx={3}
+                        fill="#234232"
+                      >
+                        <title>{`${day.date}: Gross KES ${day.revenueKes.toLocaleString()} (${day.paymentsCount} txns)`}</title>
+                      </rect>
+                      <rect
+                        x={x + 20}
+                        y={155 - earnH}
+                        width={12}
+                        height={earnH}
+                        rx={3}
+                        fill="#d45d4a"
+                      >
+                        <title>{`${day.date}: Creator Earned KES ${day.creatorEarningsKes.toLocaleString()}`}</title>
+                      </rect>
+                      <text x={x + 19} y={174} textAnchor="middle" fontSize="9.5" fill="#737469">
+                        {day.date.slice(5)}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+          </section>
+
+          <section className="admin-panel-card">
+            <div className="product-kicker">REVENUE MIX</div>
+            <h3>Income by stream</h3>
+            {finance.revenueByPurpose.length === 0 ? (
+              <p className="loading-note">No verified transactions recorded yet.</p>
+            ) : (
+              <div className="admin-streams-list">
+                {finance.revenueByPurpose.map((stream) => {
+                  const equiv = stream.amountKes + stream.amountUsd * 130;
+                  const pct = Math.max(4, Math.round((equiv / maxStreamKes) * 100));
+                  return (
+                    <div key={stream.purpose} className="admin-stream-row">
+                      <div className="admin-stream-meta">
+                        <strong>{purposeLabels[stream.purpose] ?? stream.purpose}</strong>
+                        <span>
+                          {stream.amountKes > 0 ? `KES ${stream.amountKes.toLocaleString()}` : ""}
+                          {stream.amountKes > 0 && stream.amountUsd > 0 ? " · " : ""}
+                          {stream.amountUsd > 0 ? `$${stream.amountUsd.toLocaleString()}` : ""}
+                          {` (${stream.count})`}
+                        </span>
+                      </div>
+                      <div className="admin-stream-track">
+                        <div className="admin-stream-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="admin-panel-card admin-panel-full">
+            <div className="admin-panel-head">
+              <div>
+                <div className="product-kicker"><Wallet size={12} /> CREATOR & COMPANION PAYOUT LEDGER</div>
+                <h3>Money earned & pending payouts</h3>
+              </div>
+              <span className="studio-meta">{creatorLedger.length} earning accounts</span>
+            </div>
+            {creatorLedger.length === 0 ? (
+              <div className="empty-state">No creator or companion earnings recorded yet.</div>
+            ) : (
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Account</th>
+                      <th>Role</th>
+                      <th>Posts / Unlocks</th>
+                      <th>Pending Payout</th>
+                      <th>Paid Out</th>
+                      <th>Payout Method</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {creatorLedger.map((row) => (
+                      <tr key={row.userId}>
+                        <td>
+                          <strong>{row.displayName}</strong>
+                          <div className="studio-meta">{row.email} · {row.country}</div>
+                        </td>
+                        <td>
+                          <div className="studio-badges">
+                            {row.creatorEnabled === 1 && <span className="profile-badge">Creator</span>}
+                            {row.escortEnabled === 1 && <span className="profile-badge">Escort</span>}
+                            {row.role === "companion" && <span className="profile-badge profile-badge-muted">Companion</span>}
+                            {row.verificationStatus === "verified" && <VerifiedBadge />}
+                          </div>
+                        </td>
+                        <td>{row.postCount} posts · {row.unlockCount} unlocks</td>
+                        <td>
+                          <strong>KES {Number(row.creatorPendingKes).toLocaleString()}</strong>
+                          {Number(row.companionPendingUsd) > 0 && (
+                            <div className="studio-meta">USD ${Number(row.companionPendingUsd).toLocaleString()}</div>
+                          )}
+                        </td>
+                        <td>
+                          KES {Number(row.creatorPaidKes).toLocaleString()}
+                          {Number(row.companionPaidUsd) > 0 && (
+                            <div className="studio-meta">USD ${Number(row.companionPaidUsd).toLocaleString()}</div>
+                          )}
+                        </td>
+                        <td>
+                          <span className={`profile-badge ${row.payoutMethod ? "" : "profile-badge-warn"}`}>
+                            {row.payoutMethod ?? "Not configured"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      ) : tab === "reports" ? (
         reports.length === 0 ? (
           <div className="empty-state">No user reports have been submitted yet.</div>
         ) : (
@@ -456,7 +707,7 @@ export default function AdminConsole() {
                   <div className="studio-badges">
                     <span className="profile-badge">{post.mediaType === "video" ? "Video" : "Photo"}</span>
                     {post.isViewOnce === 1 && <span className="profile-badge profile-badge-warn">View once</span>}
-                    <span className="profile-badge profile-badge-muted">${post.priceUsd}</span>
+                    <span className="profile-badge profile-badge-muted">KES {post.priceKes}</span>
                   </div>
                   <span className="studio-meta">Post #{post.id} · {post.createdAt}</span>
                 </div>

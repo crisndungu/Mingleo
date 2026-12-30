@@ -27,15 +27,15 @@ export default function ProductHeader() {
     <header className="product-header">
       <MingleoLogo />
       <nav className="product-header-actions" aria-label="Account navigation">
-        <Link href="/discover"><ArrowLeft size={14} /> Discover</Link>
-        <Link href="/creators">Creators</Link>
+        {!isAdmin && <Link href="/discover"><ArrowLeft size={14} /> Discover</Link>}
+        {!isAdmin && <Link href="/creators">Creators</Link>}
         {signedIn ? (
           <>
-            <Link href="/inbox">Inbox</Link>
             {isAdmin ? (
-              <Link href="/admin">Admin</Link>
+              <Link href="/admin">Admin console</Link>
             ) : (
               <>
+                <Link href="/inbox">Inbox</Link>
                 <Link href="/dashboard">My space</Link>
                 <Link href="/settings/profile">My profile</Link>
               </>
