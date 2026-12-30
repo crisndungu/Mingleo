@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { diagnoseBotProvider, getActiveBotProvider } from "@/lib/ai-bot";
+import { getPhotoScannerProvider } from "@/lib/safety";
 import db, { isPostgres } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -14,6 +15,7 @@ export async function GET(request: Request) {
       ok: true,
       backend: isPostgres ? "postgres" : "sqlite",
       botProvider: getActiveBotProvider(),
+      photoScanner: getPhotoScannerProvider(),
       ...(botDiag ? { botDiag } : {}),
     });
   } catch (error) {

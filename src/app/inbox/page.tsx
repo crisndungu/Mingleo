@@ -502,12 +502,13 @@ export default function InboxPage() {
                 key={bot.id}
                 onClick={() => { setSelected(null); setSelectedBot(bot.id); setReplyTarget(null); }}
               >
-                <span className="chat-contact-avatar portrait-rose">
+                <span className="chat-contact-avatar portrait-rose chat-has-status">
                   <img
                     src={bot.avatarUrl}
                     alt={bot.name}
                     style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "999px" }}
                   />
+                  <span className="chat-online-dot" aria-hidden="true" />
                 </span>
                 <span>
                   <span className="chat-contact-name">{bot.name}</span>
@@ -771,7 +772,7 @@ export default function InboxPage() {
               </>
             ) : (
               <div className="chat-messages">
-                <div className="chat-empty">{error || "No conversations yet — pick someone on the left or load sample chats."}<br />
+                <div className="chat-empty">{error || "No conversations yet. Pick someone on the left or load sample chats."}<br />
                   {needsMembership && <CheckoutButton />}
                   {!error && (
                     <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10, marginTop: 12 }}>

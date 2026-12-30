@@ -56,14 +56,28 @@ function parseContactScanJson(raw: string | undefined): { hasContactDetails: boo
   return null;
 }
 
+function cleanKey(value: string | undefined): string | undefined {
+  const trimmed = value?.trim().replace(/^["']|["']$/g, "");
+  return trimmed ? trimmed : undefined;
+}
+
+export function getPhotoScannerProvider(): string {
+  if (cleanKey(process.env.GEMINI_API_KEY)) return "gemini";
+  if (cleanKey(process.env.OPENAI_API_KEY)) return "openai";
+  if (cleanKey(process.env.OPENROUTER_API_KEY)) return "openrouter";
+  if (cleanKey(process.env.NVIDIA_API_KEY)) return "nvidia";
+  if (cleanKey(process.env.GROQ_API_KEY)) return "groq (text-only unless vision model enabled)";
+  return "none";
+}
+
 export async function scanImageForContactDetails(
   bytes: Buffer,
   mimeType: string,
 ): Promise<{ scanned: boolean; hasContactDetails: boolean; reason?: string }> {
   const base64 = bytes.toString("base64");
 
-  // 1. Gemini multimodal vision
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  // 1. Gemini multimodal vision (free tier via GEMINI_API_KEY)
+  const geminiKey = cleanKey(process.env.GEMINI_API_KEY);
   if (geminiKey) {
     for (const model of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
       try {
@@ -80,6 +94,12 @@ export async function scanImageForContactDetails(
                     { inlineData: { mimeType, data: base64 } },
                   ],
                 },
+              ],
+              safetySettings: [
+                { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
+                { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_ONLY_HIGH" },
+                { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_ONLY_HIGH" },
+                { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_ONLY_HIGH" },
               ],
               generationConfig: { temperature: 0, maxOutputTokens: 120 },
             }),
@@ -99,7 +119,7 @@ export async function scanImageForContactDetails(
   }
 
   // 2. OpenAI vision
-  const openAiKey = process.env.OPENAI_API_KEY?.trim();
+  const openAiKey = cleanKey(process.env.OPENAI_API_KEY);
   if (openAiKey) {
     try {
       const res = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -134,8 +154,88 @@ export async function scanImageForContactDetails(
     }
   }
 
-  // 3. Groq vision models (if enabled on the user's Groq key)
-  const groqKey = process.env.GROQ_API_KEY?.trim();
+  // 3. OpenRouter vision (supports free vision models)
+  const openRouterKey = cleanKey(process.env.OPENROUTER_API_KEY);
+  if (openRouterKey) {
+    for (const model of [
+      "google/gemini-2.0-flash-exp:free",
+      "meta-llama/llama-3.2-11b-vision-instruct:free",
+    ]) {
+      try {
+        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${openRouterKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: CONTACT_SCAN_PROMPT },
+                  { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64}` } },
+                ],
+              },
+            ],
+            max_tokens: 120,
+            temperature: 0,
+          }),
+          cache: "no-store",
+        });
+        if (!res.ok) continue;
+        const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+        const parsed = parseContactScanJson(data.choices?.[0]?.message?.content);
+        if (parsed) return { scanned: true, ...parsed };
+      } catch {
+        // try next
+      }
+    }
+  }
+
+  // 4. NVIDIA NIM vision
+  const nvidiaKey = cleanKey(process.env.NVIDIA_API_KEY);
+  if (nvidiaKey) {
+    for (const model of [
+      "meta/llama-3.2-90b-vision-instruct",
+      "meta/llama-3.2-11b-vision-instruct",
+    ]) {
+      try {
+        const res = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${nvidiaKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: CONTACT_SCAN_PROMPT },
+                  { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64}` } },
+                ],
+              },
+            ],
+            max_tokens: 120,
+            temperature: 0,
+          }),
+          cache: "no-store",
+        });
+        if (!res.ok) continue;
+        const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+        const parsed = parseContactScanJson(data.choices?.[0]?.message?.content);
+        if (parsed) return { scanned: true, ...parsed };
+      } catch {
+        // try next
+      }
+    }
+  }
+
+  // 5. Groq vision models (if enabled on the user's Groq key)
+  const groqKey = cleanKey(process.env.GROQ_API_KEY);
   if (groqKey) {
     for (const model of [
       "meta-llama/llama-4-scout-17b-16e-instruct",

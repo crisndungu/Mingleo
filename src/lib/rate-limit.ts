@@ -20,16 +20,18 @@ export async function checkRateLimit(bucket: string, maxRequests: number, window
   const now = Date.now();
   const cutoff = now - windowMs;
 
-  return db.transaction(async (tx) => {
-    await tx.execute("DELETE FROM rate_limits WHERE bucket = ? AND created_at < ?", [bucket, cutoff]);
-    const row = await tx.queryOne<{ count: number | string }>(
-      "SELECT COUNT(*) AS count FROM rate_limits WHERE bucket = ? AND created_at >= ?",
-      [bucket, cutoff],
-    );
-    if (Number(row?.count ?? 0) >= maxRequests) {
-      return false;
-    }
-    await tx.execute("INSERT INTO rate_limits (bucket, created_at) VALUES (?, ?)", [bucket, now]);
-    return true;
-  });
+  // Opportunistic cleanup (5% of requests) avoids a DELETE round-trip on every API call at scale
+  if (Math.random() < 0.05) {
+    await db.execute("DELETE FROM rate_limits WHERE created_at < ?", [cutoff]);
+  }
+
+  const row = await db.queryOne<{ count: number | string }>(
+    "SELECT COUNT(*) AS count FROM rate_limits WHERE bucket = ? AND created_at >= ?",
+    [bucket, cutoff],
+  );
+  if (Number(row?.count ?? 0) >= maxRequests) {
+    return false;
+  }
+  await db.execute("INSERT INTO rate_limits (bucket, created_at) VALUES (?, ?)", [bucket, now]);
+  return true;
 }

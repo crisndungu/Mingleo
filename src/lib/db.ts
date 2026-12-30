@@ -80,7 +80,10 @@ function getPgPool(): Pool {
       ssl: postgresUrl?.includes("localhost") || postgresUrl?.includes("127.0.0.1")
         ? false
         : { rejectUnauthorized: false },
-      max: 5,
+      max: 3,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 8_000,
+      statement_timeout: 15_000,
     });
   }
   return pgPool;
@@ -358,6 +361,18 @@ async function ensurePgSchema(): Promise<void> {
         ALTER TABLE bot_messages ADD COLUMN IF NOT EXISTS reply_to_snippet TEXT;
         ALTER TABLE bot_messages ADD COLUMN IF NOT EXISTS image_key TEXT;
         ALTER TABLE bot_messages ADD COLUMN IF NOT EXISTS image_mime TEXT;
+
+        CREATE INDEX IF NOT EXISTS messages_conv_id_idx ON messages(conversation_id, id);
+        CREATE INDEX IF NOT EXISTS conversations_member_idx ON conversations(member_id, status);
+        CREATE INDEX IF NOT EXISTS conversations_companion_idx ON conversations(companion_id, status);
+        CREATE INDEX IF NOT EXISTS creator_content_creator_idx ON creator_content(creator_id, published, id);
+        CREATE INDEX IF NOT EXISTS creator_content_pub_idx ON creator_content(published, created_at DESC);
+        CREATE INDEX IF NOT EXISTS payments_status_idx ON payments(status, created_at);
+        CREATE INDEX IF NOT EXISTS guest_payments_status_idx ON guest_payments(status, created_at);
+        CREATE INDEX IF NOT EXISTS creator_earnings_creator_idx ON creator_earnings(creator_id, status);
+        CREATE INDEX IF NOT EXISTS earnings_companion_idx ON earnings(companion_id, status);
+        CREATE INDEX IF NOT EXISTS reports_status_idx ON reports(status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS rate_limits_bucket_idx ON rate_limits(bucket, created_at);
       `);
     })().catch((err) => {
       pgInitPromise = null;
